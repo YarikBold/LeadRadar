@@ -310,7 +310,8 @@ async def test_rank_filters_crm_and_exports_against_postgis(monkeypatch):
         assert (await cursor.fetchone())["name"] == "leadradar_lipetsk_test"
         await connection.execute("""
             TRUNCATE osm_lipetsk_objects, osm_lipetsk_snapshot, crm_lipetsk_leads,
-                     lead_lipetsk_activities, lead_lipetsk_qualifications, lead_lipetsk_phones
+                     lead_lipetsk_activities, lead_lipetsk_qualifications, lead_lipetsk_phones,
+                     lead_lipetsk_reviews, lead_lipetsk_score_history, lead_lipetsk_phone_audits
         """)
     from io import BytesIO
 
@@ -388,6 +389,38 @@ async def test_rank_filters_crm_and_exports_against_postgis(monkeypatch):
         assert {item["osm_id"] for item in first["items"]} == {21, 28}
         assert len({item["business_id"] for item in first["items"]}) == 2
         entry = next(item for item in first["items"] if item["osm_id"] == 21)
+        assert entry["phone_status"] == "PHONE_TAG_WITHOUT_VALUE"
+        async with await connect() as connection:
+            await connection.execute("""
+                INSERT INTO lead_lipetsk_phones (business_id, snapshot_at, phone, osm_type, osm_id)
+                SELECT id, fetched_at, '+78000000000', osm_type, osm_id FROM osm_lipetsk_objects WHERE osm_id=21
+            """)
+        exact = (
+            await client.get(prefix + "/top", params={"phone_value": "true"})
+        ).json()
+        assert exact["metrics"]["total"] == 1
+        assert exact["items"][0]["phone_status"] == "PHONE_VALUE_PRESENT"
+        assert exact["items"][0]["business_id"] == entry["business_id"]
+        exported = await client.get(
+            prefix + "/top/export", params={"phone_value": "true", "format": "csv"}
+        )
+        assert (
+            "PHONE_VALUE_PRESENT" in exported.text
+            and "Частная клиника" not in exported.text
+        )
+        async with await connect() as connection:
+            no_phone_id = (
+                await (
+                    await connection.execute(
+                        "SELECT id FROM osm_lipetsk_objects WHERE osm_id=22"
+                    )
+                ).fetchone()
+            )["id"]
+        no_phone = (await client.get(f"{prefix}/organizations/{no_phone_id}")).json()[
+            "business"
+        ]
+        assert no_phone["phone_status"] == "NO_PHONE"
+
         filters = {
             "q": "сИНТЕТИКА",
             "district": entry["district"],
@@ -477,3 +510,72 @@ async def test_rank_filters_crm_and_exports_against_postgis(monkeypatch):
         assert detail["crm"]["verification_status"] == "SITE_FOUND"
         assert detail["crm"]["notes"] == "Проверка CRM"
         assert detail["business"]["website_status"] == "NOT_TAGGED_IN_OSM"
+
+        manual = (await client.get(prefix + "/top/queues/manual")).json()
+        assert manual["total"] == 1
+        org = manual["items"][0]
+        assert org["osm_id"] == 27 and org["review_reason"]
+        assert (
+            await client.get(prefix + "/top/queues/manual", params={"offset": 40})
+        ).json() == {"total": 1, "items": []}
+        qualification = f"{prefix}/organizations/{org['business_id']}/qualification"
+        decision = {"decision": "COMMERCIAL", "reason": "Подтверждён частный оператор"}
+        assert (await client.post(qualification, json=decision)).status_code == 200
+        assert (await client.get(prefix + "/top/queues/manual")).json()["total"] == 0
+        assert (await client.get(prefix + "/top")).json()["items"][0][
+            "review_reason"
+        ] == decision["reason"]
+        url = f"{prefix}/organizations/{org['business_id']}/domain-review"
+        assert (
+            await client.post(
+                url, json={"decision": "CONFIRMED", "reason": "Нужна ссылка"}
+            )
+        ).status_code == 422
+        assert (
+            await client.post(
+                url,
+                json={
+                    "decision": "CHAIN_WEBSITE_REVIEW",
+                    "reason": "Сайт сети",
+                    "source_url": "https://example.com",
+                },
+            )
+        ).status_code == 200
+        assert (await client.get(prefix + "/top")).json()["items"] == []
+        assert (await client.get(prefix + "/top/queues/chain")).json()["items"][0][
+            "domain_status"
+        ] == "CHAIN_WEBSITE_REVIEW"
+        assert (
+            await client.post(
+                url,
+                json={
+                    "decision": "UNVERIFIED",
+                    "reason": "Адрес филиала требует проверки",
+                },
+            )
+        ).status_code == 200
+        assert (await client.get(prefix + "/top/queues/domains")).json()["total"] == 1
+        assert (
+            await client.post(
+                url,
+                json={
+                    "decision": "CLEARED",
+                    "reason": "Сеть относится к другой организации",
+                },
+            )
+        ).status_code == 200
+        assert (
+            await client.post(
+                qualification,
+                json={
+                    "decision": "PUBLIC_INSTITUTION",
+                    "reason": "Найдена запись в реестре",
+                },
+            )
+        ).status_code == 200
+        excluded = (await client.get(prefix + "/top/queues/excluded")).json()
+        assert org["business_id"] in {row["business_id"] for row in excluded["items"]}
+        card = (await client.get(f"{prefix}/organizations/{org['business_id']}")).json()
+        assert card["business"]["website_status"] == "NOT_TAGGED_IN_OSM"
+        assert len(card["history"]["scores"]) == 3
+        assert len(card["history"]["decisions"]) == 5

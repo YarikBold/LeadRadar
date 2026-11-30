@@ -4,7 +4,7 @@ from uuid import NAMESPACE_URL, uuid5
 from app.osm.overpass import TAXONOMY
 
 WEBSITE_TAGS = ("website", "contact:website", "url")
-PHONE_TAGS = ("phone", "contact:phone")
+PHONE_TAGS = ("phone", "contact:phone", "mobile", "contact:mobile")
 ADDRESS_TAGS = (
     "addr:full",
     "addr:street",
@@ -132,6 +132,7 @@ def transform(element: dict) -> dict | None:
     except ValueError:
         rating = None
     stored_tags = {key: value for key, value in tags.items() if key in STORED_TAGS}
+    stored_tags["phone_tag_keys"] = [key for key in PHONE_TAGS if key in tag_data]
     if any(
         tags.get(key)
         for key in (
@@ -157,7 +158,7 @@ def transform(element: dict) -> dict | None:
         "website_status": "TAGGED_IN_OSM"
         if set(tags).intersection(WEBSITE_TAGS)
         else "NOT_TAGGED_IN_OSM",
-        "has_phone": bool(set(tags).intersection(PHONE_TAGS)),
+        "has_phone": bool(stored_tags["phone_tag_keys"]),
         "phones": sorted(phone_numbers(tags)),
         "address": address,
         "rating": rating,

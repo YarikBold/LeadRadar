@@ -2,16 +2,16 @@ import json
 import os
 
 DEFAULT_WEIGHTS = {
-    "phone": 25,
+    "phone": 35,
     "address": 0,
     "commercial": 0,
     "website": 0,
-    "completeness": 20,
-    "additional_contact": 15,
+    "completeness": 25,
+    "additional_contact": 0,
     "category_priority": 40,
     "freshness": 0,
 }
-GATES = ("address", "commercial", "website", "freshness")
+ZERO_WEIGHT = ("address", "commercial", "website", "freshness", "additional_contact")
 
 PUBLIC = {
     "office=government",
@@ -201,10 +201,10 @@ def configured_weights():
     if (
         any(type(value) is not int or value < 0 for value in weights.values())
         or sum(weights.values()) != 100
-        or any(weights[key] != 0 for key in GATES)
+        or any(weights[key] != 0 for key in ZERO_WEIGHT)
     ):
         raise ValueError(
-            "Ranking weights must be non-negative integers totaling 100; common conditions have zero weight"
+            "Ranking weights must be non-negative integers totaling 100; common conditions and unaudited contacts have zero weight"
         )
     return weights
 
@@ -222,13 +222,15 @@ def score_band(score: int):
 def assess(row, weights):
     tags = row["tags"]
     kind, reason = BusinessQualificationEngine.classify(row["categories"], tags)
+    if row.get("manual_qualification"):
+        kind = row["manual_qualification"]
+        reason = row["manual_reason"]
     good_name = not row["empty_name"] and not row["suspicious_name"]
     valid_category = row["category_review"] not in {"generic", "inconsistent"}
     phone = row.get("listed_business_phone", False)
     hours = bool(tags.get("opening_hours"))
     brand = bool(tags.get("brand"))
     rating = row["rating"] is not None
-    additional = tags.get("business_contact_available") == "yes"
     priority = 10 if set(row["categories"]) & HIGH_PRIORITY else 6
     if row["category"] == "office=company":
         priority = 5
@@ -249,9 +251,9 @@ def assess(row, weights):
             f"Часы работы: {'да' if hours else '—'}, бренд: {'да' if brand else '—'}, рейтинг: {'да' if rating else '—'}",
         ),
         "additional_contact": (
-            int(additional),
+            0,
             1,
-            "Дополнительный деловой канал: " + ("есть" if additional else "нет данных"),
+            "Дополнительные каналы без подтверждённого значения дают 0 баллов",
         ),
         "category_priority": (
             priority if kind == "COMMERCIAL" else 0,

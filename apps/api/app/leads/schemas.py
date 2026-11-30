@@ -25,6 +25,7 @@ Verification = Literal[
 
 
 class RankFilters(BaseModel):
+    phone_value: bool = False
     q: str = Field(default="", max_length=150)
     category: list[Annotated[str, Field(max_length=250)]] = Field(
         default_factory=list, max_length=50
@@ -53,3 +54,25 @@ class CRMUpdate(BaseModel):
 class WebsiteReview(BaseModel):
     status: Verification
     reason: str = Field(min_length=1, max_length=2000)
+
+
+class ReviewDecision(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+    source_url: str | None = Field(default=None, max_length=2048)
+
+
+class QualificationDecision(ReviewDecision):
+    decision: Literal["COMMERCIAL", "PUBLIC_INSTITUTION", "UNCERTAIN"]
+
+
+class DomainDecision(ReviewDecision):
+    decision: Literal["CHAIN_WEBSITE_REVIEW", "UNVERIFIED", "CONFIRMED", "CLEARED"]
+
+    @model_validator(mode="after")
+    def confirm_with_source(self):
+        if (
+            self.decision in {"CONFIRMED", "CHAIN_WEBSITE_REVIEW"}
+            and not self.source_url
+        ):
+            raise ValueError("A source URL is required for this decision")
+        return self

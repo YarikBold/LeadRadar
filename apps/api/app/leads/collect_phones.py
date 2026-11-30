@@ -8,11 +8,12 @@ from collections import defaultdict
 from datetime import UTC
 
 import httpx
+from psycopg.types.json import Jsonb
 
 from app.database import connect
 from app.leads import ranking
 from app.leads.schemas import RankFilters
-from app.osm.normalize import phone_numbers
+from app.osm.normalize import PHONE_TAGS, phone_numbers
 from app.osm.overpass import PRIMARY, OverpassError, request_city
 from app.osm.repository import REFRESH_LOCK, snapshot_state
 
@@ -32,6 +33,44 @@ def approved_phone(tags):
         value for value in values if re.fullmatch(r"7[348][0-9]{9}", value)
     )
     return "+" + accepted[0] if accepted else None
+
+
+OUTCOME_ORDER = ("APPROVED_FIXED", "MOBILE_RESTRICTED", "INVALID_FORMAT", "NO_TAG")
+
+
+def inspect_phone_tags(tags):
+    keys = {key: bool(str(tags[key]).strip()) for key in PHONE_TAGS if key in tags}
+    numbers = phone_numbers(
+        {key: value for key, value in tags.items() if isinstance(value, str)}
+    )
+    approved = approved_phone(tags)
+    if approved:
+        return keys, "APPROVED_FIXED"
+    if any(keys.get(key) for key in ("mobile", "contact:mobile")) or any(
+        re.fullmatch(r"79[0-9]{9}", number) for number in numbers
+    ):
+        return keys, "MOBILE_RESTRICTED"
+    return keys, "INVALID_FORMAT" if keys else "NO_TAG"
+
+
+async def store_phone_audit(connection, business_id, snapshot_at, evidence):
+    outcome = min((item["outcome"] for item in evidence), key=OUTCOME_ORDER.index)
+    await connection.execute(
+        """
+        INSERT INTO lead_lipetsk_phone_audits (business_id, snapshot_at, has_phone_tag, outcome, evidence)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (business_id, snapshot_at) DO UPDATE SET
+            has_phone_tag=excluded.has_phone_tag, outcome=excluded.outcome,
+            evidence=excluded.evidence, checked_at=now()
+        """,
+        (
+            business_id,
+            snapshot_at,
+            any(item["keys"] for item in evidence),
+            outcome,
+            Jsonb(evidence),
+        ),
+    )
 
 
 def phone_query(rows, at):
@@ -88,21 +127,29 @@ async def collect():
                 )
             except OverpassError as error:
                 raise SystemExit(f"Phone lookup failed: {error.code}") from None
-        found = {
-            (element["type"], element["id"]): element.get("tags", {})
-            for element in elements
-        }
+        found = {(element["type"], element["id"]): element for element in elements}
         if found.keys() != {(row["osm_type"], row["osm_id"]) for row in rows}:
             raise SystemExit("Historical source IDs do not match the shortlist")
         numbers = {}
+        evidence = defaultdict(list)
         for row in rows:
-            tags = found[(row["osm_type"], row["osm_id"])]
+            element = found[(row["osm_type"], row["osm_id"])]
+            tags = element.get("tags", {})
             if any(
                 not isinstance(tags.get(key), str) or tags[key].strip() != value
                 for key, value in row["tags"].items()
-                if key != "business_contact_available"
+                if key not in {"business_contact_available", "phone_tag_keys"}
             ):
                 raise SystemExit("Historical tags do not match the shortlist")
+            keys, outcome = inspect_phone_tags(tags)
+            evidence[row["canonical_id"]].append(
+                {
+                    "osm_type": row["osm_type"],
+                    "osm_id": row["osm_id"],
+                    "keys": keys,
+                    "outcome": outcome,
+                }
+            )
             number = approved_phone(tags)
             if number:
                 numbers.setdefault(
@@ -112,6 +159,10 @@ async def collect():
             current = await snapshot_state(connection)
             if current["refreshed_at"] != snapshot["refreshed_at"]:
                 raise SystemExit("Catalog changed during lookup")
+            for business_id, details in evidence.items():
+                await store_phone_audit(
+                    connection, business_id, current["refreshed_at"], details
+                )
             for business_id, (number, kind, osm_id) in numbers.items():
                 await connection.execute(
                     """

@@ -69,6 +69,15 @@ def test_normalization_tracks_source_signals_and_supported_types():
     assert transform(object_at(craft="vacant", amenity="bench")) is None
 
 
+@pytest.mark.parametrize("key", ["phone", "contact:phone", "mobile", "contact:mobile"])
+def test_phone_key_presence_only_is_stored(key):
+    row = transform(object_at(**{key: "пример"}))
+    assert row["has_phone"] is True
+    assert row["tags"]["phone_tag_keys"] == [key]
+    assert key not in row["tags"]
+    assert row["phones"] == []
+
+
 def test_dedup_preserves_all_different_osm_ids_even_with_shared_phone():
     result = deduplicate(
         [

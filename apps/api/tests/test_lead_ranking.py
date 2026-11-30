@@ -2,7 +2,7 @@ import csv
 from io import BytesIO, StringIO
 
 import pytest
-from app.leads.collect_phones import approved_phone
+from app.leads.collect_phones import approved_phone, inspect_phone_tags
 from app.leads.engine import (
     DEFAULT_WEIGHTS,
     BusinessQualificationEngine,
@@ -56,6 +56,7 @@ def test_scoring_explained_and_weights_configurable(monkeypatch):
         "complete_address": True,
     }
     assert assess(row, DEFAULT_WEIGHTS)[1] == 100
+    assert assess(row, DEFAULT_WEIGHTS)[2]["additional_contact"]["points"] == 0
     row.update(
         tags={},
         has_phone=True,
@@ -81,8 +82,8 @@ def test_scoring_explained_and_weights_configurable(monkeypatch):
         "PROMISING",
         "VERY_PROMISING",
     ]
-    monkeypatch.setenv("LEAD_SCORE_WEIGHTS", '{"phone":20,"category_priority":45}')
-    assert configured_weights()["phone"] == 20
+    monkeypatch.setenv("LEAD_SCORE_WEIGHTS", '{"phone":30,"category_priority":45}')
+    assert configured_weights()["phone"] == 30
     monkeypatch.setenv("LEAD_SCORE_WEIGHTS", '{"phone":"25"}')
     with pytest.raises(ValueError):
         configured_weights()
@@ -94,6 +95,24 @@ def test_sorting_cannot_change_membership_of_top_hundred():
     assert len(ascending) == 100
     assert ascending[0]["score"] == 1
     assert ascending[-1]["rank"] == 1
+
+
+@pytest.mark.parametrize(
+    ("tags", "expected"),
+    [
+        ({}, "NO_TAG"),
+        ({"phone": ""}, "INVALID_FORMAT"),
+        ({"contact:phone": "уточнить"}, "INVALID_FORMAT"),
+        ({"phone": "+79000000000"}, "MOBILE_RESTRICTED"),
+        ({"contact:mobile": "+78000000000"}, "MOBILE_RESTRICTED"),
+        ({"contact:phone": "+78000000000"}, "APPROVED_FIXED"),
+    ],
+)
+def test_phone_audit_keeps_only_keys_and_outcome(tags, expected):
+    keys, outcome = inspect_phone_tags(tags)
+    assert list(keys) == list(tags)
+    assert all(type(value) is bool for value in keys.values())
+    assert outcome == expected
 
 
 def test_phone_policy_and_safe_exports():

@@ -5,9 +5,15 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.database import connect
-from app.leads import crm, ranking
+from app.leads import crm, ranking, verification
 from app.leads.export import export_bytes
-from app.leads.schemas import CRMUpdate, RankFilters, WebsiteReview
+from app.leads.schemas import (
+    CRMUpdate,
+    DomainDecision,
+    QualificationDecision,
+    RankFilters,
+    WebsiteReview,
+)
 from app.osm.repository import ATTRIBUTION
 
 router = APIRouter(prefix="/api/v1/lipetsk", tags=["Lead ranking"])
@@ -81,7 +87,13 @@ async def organization(business_id: UUID):
         lead = await crm.crm_detail(connection, business_id)
         if not business and not lead:
             raise HTTPException(404, "organization_not_found")
-    return {"business": business, "crm": lead, "attribution": ATTRIBUTION}
+        history = await verification.history(connection, business_id)
+    return {
+        "business": business,
+        "crm": lead,
+        "history": history,
+        "attribution": ATTRIBUTION,
+    }
 
 
 @router.get("/crm")
@@ -130,3 +142,30 @@ async def qualification_review(
         )
         rows = await cursor.fetchall()
     return {"items": rows, "total": rows[0]["total"] if rows else 0}
+
+
+@router.get("/top/queues/{section}")
+async def queue(
+    section: Literal["chain", "domains", "manual", "excluded"],
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=100000)] = 0,
+):
+    async with await connect() as connection, connection.transaction():
+        snapshot, key = await ranking.rank_context(connection)
+        return await ranking.queue(connection, snapshot, key, section, limit, offset)
+
+
+@router.post("/organizations/{business_id}/qualification")
+async def qualify(business_id: UUID, review: QualificationDecision):
+    async with await connect() as connection:
+        return await verification.record_decision(
+            connection, business_id, "QUALIFICATION", review
+        )
+
+
+@router.post("/organizations/{business_id}/domain-review")
+async def review_domain(business_id: UUID, review: DomainDecision):
+    async with await connect() as connection:
+        return await verification.record_decision(
+            connection, business_id, "WEBSITE", review
+        )
