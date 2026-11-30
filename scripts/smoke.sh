@@ -10,3 +10,8 @@ curl --fail --silent --show-error --max-time 10 "$base_url/ready" |
   }'
 curl --fail --silent --show-error --max-time 10 "$base_url/" |
   python3 -c 'import sys; assert "<title>LeadRadar RU" in sys.stdin.read()'
+
+curl --fail --silent --show-error --max-time 10 "$base_url/api/v1/lipetsk/boundary" |
+  python3 -c 'import json, sys; areas = json.load(sys.stdin)["features"]; assert len(areas) == 5; assert areas[0]["properties"]["osm_relation_id"] == 1273067'
+curl --fail --silent --show-error --max-time 10 "$base_url/api/v1/lipetsk/summary" |
+  python3 -c 'import json, sys; summary = json.load(sys.stdin); assert summary["total"] == summary["with_website"] + summary["without_website"]; assert len(summary["districts"]) >= 4'

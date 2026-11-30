@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import Explorer from './components/Explorer'
 import './styles.css'
 
 type CheckStatus = 'ok' | 'unavailable'
@@ -54,7 +55,8 @@ function StatusPage() {
   }, [refresh])
 
   return (
-    <main>
+    <main className="status-page">
+      <a href="/">← Поиск по Липецку</a>
       <p className="brand">LeadRadar RU</p>
       <h1>Состояние системы</h1>
       <section aria-busy={pending} aria-live="polite">
@@ -78,4 +80,6 @@ function StatusPage() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StatusPage />)
+const isStatus = window.location.pathname.replace(/\/$/, '') === '/status'
+if (isStatus) document.title = 'LeadRadar RU · Состояние системы'
+createRoot(document.getElementById('root')!).render(isStatus ? <StatusPage /> : <Explorer />)
