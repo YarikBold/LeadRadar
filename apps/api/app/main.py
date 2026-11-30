@@ -8,19 +8,16 @@ from fastapi import FastAPI, Response
 from redis import asyncio as redis
 from redis.exceptions import RedisError
 
+from app.database import connect
+from app.osm.routes import router as lipetsk_router
+
 logger = logging.getLogger(__name__)
-app = FastAPI(title="LeadRadar RU", version="0.1.0")
+app = FastAPI(title="LeadRadar RU", version="0.2.0")
+app.include_router(lipetsk_router)
 
 
 async def check_postgis() -> None:
-    connection = await psycopg.AsyncConnection.connect(
-        host=os.getenv("POSTGRES_HOST", "db"),
-        dbname=os.getenv("POSTGRES_DB", "leadradar"),
-        user=os.getenv("POSTGRES_USER", "leadradar"),
-        password=os.getenv("POSTGRES_PASSWORD", ""),
-        connect_timeout=2,
-    )
-    async with connection:
+    async with await connect() as connection:
         await connection.execute("SELECT postgis_version()")
 
 

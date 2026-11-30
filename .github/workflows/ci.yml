@@ -10,6 +10,16 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    services:
+      postgis:
+        image: postgis/postgis:17-3.5-alpine
+        env:
+          POSTGRES_DB: leadradar
+          POSTGRES_USER: leadradar
+          POSTGRES_PASSWORD: leadradar-local
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 12
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -24,6 +34,21 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: make check
+      - name: Integrate with PostGIS
+        working-directory: apps/api
+        env:
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: ${{ job.services.postgis.ports[5432] }}
+          POSTGRES_PASSWORD: leadradar-local
+          PGOPTIONS: '-c search_path=leadradar_lipetsk_test,public'
+          LEADRADAR_TEST_POSTGIS: '1'
+          POSTGIS_CONTAINER: ${{ job.services.postgis.id }}
+        run: |
+          docker exec "$POSTGIS_CONTAINER" psql -v ON_ERROR_STOP=1 -U leadradar -d leadradar             -c 'CREATE SCHEMA leadradar_lipetsk_test'
+          uv run --locked alembic upgrade head
+          uv run --locked alembic downgrade base
+          uv run --locked alembic upgrade head
+          uv run --locked pytest -q tests/test_lipetsk_postgis.py
 
   compose-smoke:
     runs-on: ubuntu-latest

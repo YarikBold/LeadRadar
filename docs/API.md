@@ -18,3 +18,17 @@
 - CRM — GET и POST /api/v1/lists, POST /api/v1/lists/{id}/items, PATCH /api/v1/lists/{id}/items/{item_id}.
 - Экспорт — POST /api/v1/exports, GET /api/v1/exports/{id} и /api/v1/exports/{id}/download.
 - Настройки — GET /api/v1/categories и /api/v1/providers.
+
+## Поиск по Липецку
+
+Префикс /api/v1/lipetsk. Внешний запрос выполняется только через POST /refresh с JSON `{"city":"lipetsk"}`. Свежий снимок возвращается с result=cached. При активном обновлении API возвращает 409. При квоте или паузе возвращает 429 и Retry-After. При сбое поставщика возвращает 503 с кодом ошибки. Предыдущий успешный снимок остаётся доступным.
+
+| Метод | Путь | Назначение |
+| --- | --- | --- |
+| GET | /boundary | Геометрия Липецка и четырёх округов с версиями OSM |
+| GET | /summary | Снимок, атрибуция, счётчики сайта и телефона, разбивка по категориям и округам |
+| GET | /businesses | Страница результатов с limit и offset |
+| GET | /map | GeoJSON точек, отфильтрованных по тем же правилам |
+| POST | /refresh | Обновление снимка и возврат сводки |
+
+Фильтры category, district, website_status, has_phone, has_address и has_rating можно комбинировать. Категория — точный OSM тег вида `shop=books`. Публикуемые статусы `NOT_TAGGED_IN_OSM` и `TAGGED_IN_OSM` отражают наличие URL в OSM. Фактическую доступность и принадлежность домена они не определяют.

@@ -31,6 +31,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-leadradar}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-leadradar-local}
       REDIS_URL: redis://redis:6379/0
+      OVERPASS_BACKUP_URL: ${OVERPASS_BACKUP_URL-https://overpass.private.coffee/api/interpreter}
     depends_on:
       db:
         condition: service_healthy
