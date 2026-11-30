@@ -11,10 +11,7 @@ def load(name: str) -> dict:
 
 class TwoGisFixturesTest(unittest.TestCase):
     def test_mock_pages_have_distinct_branch_ids_and_a_consistent_total(self):
-        pages = [
-            load(f"places-page-{number}.json")
-            for number in (1, 2)
-        ]
+        pages = [load(f"places-page-{number}.json") for number in (1, 2)]
         items = []
         for page in pages:
             self.assertEqual(page["meta"]["code"], 200)

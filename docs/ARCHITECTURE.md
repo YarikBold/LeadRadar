@@ -10,3 +10,5 @@ HTTP-запрос поступает в Nginx, который отдаёт React
 - [0002. PostgreSQL и PostGIS](adr/0002-postgis.md)
 - [0003. Адаптеры и покрытие поиска](adr/0003-provider-adapters.md)
 - [0004. Происхождение данных и сроки хранения](adr/0004-data-retention.md)
+
+[Схема хранения и ограничения](DATABASE.md).

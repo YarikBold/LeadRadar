@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import './styles.css'
+
+type CheckStatus = 'ok' | 'unavailable'
+type Readiness = { checks: { postgis: CheckStatus; redis: CheckStatus } }
+
+const services = [
+  ['postgis', 'PostgreSQL / PostGIS'],
+  ['redis', 'Redis'],
+] as const
+
+const labels = {
+  ok: 'Доступен',
+  unavailable: 'Недоступен',
+} satisfies Record<CheckStatus, string>
+
+function StatusPage() {
+  const [report, setReport] = useState<Readiness>()
+  const [pending, setPending] = useState(true)
+  const [failed, setFailed] = useState(false)
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    setPending(true)
+    setFailed(false)
+    try {
+      const timeout = AbortSignal.timeout(5000)
+      const response = await fetch('/ready', {
+        cache: 'no-store',
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      })
+      if (!response.ok && response.status !== 503) {
+        throw new Error('Readiness endpoint unavailable')
+      }
+      const result: Readiness = await response.json()
+      if (!services.every(([key]) => Object.hasOwn(labels, result.checks?.[key]))) {
+        throw new Error('Unexpected readiness report')
+      }
+      setReport(result)
+    } catch {
+      if (!signal?.aborted) {
+        setReport(undefined)
+        setFailed(true)
+      }
+    } finally {
+      if (!signal?.aborted) setPending(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void refresh(controller.signal)
+    return () => controller.abort()
+  }, [refresh])
+
+  return (
+    <main>
+      <p className="brand">LeadRadar RU</p>
+      <h1>Состояние системы</h1>
+      <section aria-busy={pending} aria-live="polite">
+        <dl>
+          {services.map(([key, label]) => {
+            const status = report?.checks[key]
+            return (
+              <div className="row" key={key}>
+                <dt>{label}</dt>
+                <dd className={status}>{status ? labels[status] : '—'}</dd>
+              </div>
+            )
+          })}
+        </dl>
+        {failed && <p role="alert">Не удалось получить состояние от API.</p>}
+      </section>
+      <button type="button" disabled={pending} onClick={() => void refresh()}>
+        {pending ? 'Проверяем…' : 'Проверить снова'}
+      </button>
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<StatusPage />)
