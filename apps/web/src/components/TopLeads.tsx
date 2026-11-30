@@ -156,6 +156,7 @@ export default function TopLeads() {
                   <p>{categoryLabel(row.category)} · {row.district ?? 'Округ не указан'}</p>
                   <p>{row.address}</p>
                   <p>{row.phone ? <a href={`tel:${row.phone}`}>{row.phone}</a> : phoneLabels[row.phone_status]} · {statusLabels[row.verification_status]}</p>
+                  <p className="muted">{row.review_reason}</p>
                   <div className="rank-actions">
                     <button className="text-action" type="button" onClick={() => {
                       setFocused({ ...row, id: row.business_id, rating: null })

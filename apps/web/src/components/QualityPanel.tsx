@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { api, categoryLabel, emptyFilters, number, type Filters, type Summary } from '../lipetsk'
 
 const intersections = [
-  ['no_site_with_phone', 'Без сайта в OSM, есть телефон', { website_status: 'NOT_TAGGED_IN_OSM', has_phone: true }],
-  ['no_site_without_phone', 'Без сайта в OSM, без телефона', { website_status: 'NOT_TAGGED_IN_OSM', without_phone: true }],
+  ['no_site_with_phone', 'Без сайта в OSM, есть телефонный тег', { website_status: 'NOT_TAGGED_IN_OSM', has_phone: true }],
+  ['no_site_without_phone', 'Без сайта в OSM, без телефонного тега', { website_status: 'NOT_TAGGED_IN_OSM', without_phone: true }],
   ['no_site_with_address', 'Без сайта в OSM, есть адрес', { website_status: 'NOT_TAGGED_IN_OSM', has_address: true }],
-  ['no_site_with_phone_and_address', 'Без сайта в OSM, есть телефон и адрес', { website_status: 'NOT_TAGGED_IN_OSM', has_phone: true, has_address: true }],
-  ['site_with_phone', 'С сайтом в OSM, есть телефон', { website_status: 'TAGGED_IN_OSM', has_phone: true }],
+  ['no_site_with_phone_and_address', 'Без сайта в OSM, есть телефонный тег и адрес', { website_status: 'NOT_TAGGED_IN_OSM', has_phone: true, has_address: true }],
+  ['site_with_phone', 'С сайтом в OSM, есть телефонный тег', { website_status: 'TAGGED_IN_OSM', has_phone: true }],
 ] as const satisfies readonly (readonly [string, string, Partial<Filters>])[]
 
 const qualityChecks = [
@@ -74,7 +74,7 @@ export default function QualityPanel({ snapshotDate, onFilter }: {
       <div className="quality-head">
         <div>
           <h2 id="quality-heading">Аудит данных и лиды</h2>
-          <p className="muted">У кандидатов есть телефон и полный адрес в OSM, а запись проходит проверки качества. Сайт в OSM не указан.</p>
+          <p className="muted">У кандидатов есть телефонный тег и полный адрес в OSM, а запись проходит проверки качества. Сайт в OSM не указан.</p>
         </div>
         {current && (
           <button type="button" className="primary" onClick={() => onFilter({ ...emptyFilters, potential_lead: true })}>
@@ -97,7 +97,7 @@ export default function QualityPanel({ snapshotDate, onFilter }: {
                 </button>
               ))}
               <dl className="quality-list">
-                <div><dt>Без сайта в OSM, есть телефон и полный адрес</dt><dd>{number.format(current.counts.no_site_with_phone_and_complete_address)}</dd></div>
+                <div><dt>Без сайта в OSM, есть телефонный тег и полный адрес</dt><dd>{number.format(current.counts.no_site_with_phone_and_complete_address)}</dd></div>
               </dl>
               <h3>Кандидаты по округам</h3>
               <dl className="quality-list">
@@ -118,7 +118,7 @@ export default function QualityPanel({ snapshotDate, onFilter }: {
                 {phones && <>
                   <div><dt>Повторяющиеся нормализованные номера</dt><dd>{number.format(phones.repeated_numbers)}</dd></div>
                   <div><dt>Организации с повторяющимся номером</dt><dd>{number.format(phones.organizations_with_repeated_phone)}</dd></div>
-                  <div><dt>Телефон указан, номер не распознан</dt><dd>{number.format(phones.without_normalized_phone)}</dd></div>
+                  <div><dt>Значение телефонного тега не распознано</dt><dd>{number.format(phones.without_normalized_phone)}</dd></div>
                 </>}
               </dl>
               {!phones && <p className="muted">Повторы телефонов для этого снимка ещё не рассчитаны.</p>}

@@ -14,13 +14,13 @@ const metrics = [
   ['total', 'Всего организаций'],
   ['without_website', 'Без указанного сайта'],
   ['with_website', 'С указанным сайтом'],
-  ['without_phone', 'Без телефона в OSM'],
+  ['without_phone', 'Без телефонного тега OSM'],
 ] as const
 
 const conditions = [
-  ['has_phone', 'Есть телефон'],
+  ['has_phone', 'Есть телефонный тег OSM'],
   ['has_address', 'Есть адрес'],
-  ['phone_and_full_address', 'Телефон и полный адрес'],
+  ['phone_and_full_address', 'Телефонный тег и полный адрес'],
   ['has_rating', 'Есть рейтинг'],
 ] as const
 
@@ -229,7 +229,7 @@ export default function Explorer() {
                   ...filters, without_phone: event.target.checked,
                   has_phone: event.target.checked ? false : filters.has_phone,
                 })} />
-              Без телефона
+              Без телефонного тега
             </label>
             {conditions.map(([key, label]) => <label key={key}>
               <input type="checkbox" checked={filters[key]} onChange={(event) =>
@@ -310,7 +310,7 @@ export default function Explorer() {
             : <>
               <div className="table-wrap" role="region" tabIndex={0} aria-label="Таблица организаций">
                 <table>
-                  <thead><tr><th>Организация</th><th>Категория</th><th>Округ / адрес</th><th>Сайт в OSM</th><th>Телефон</th><th>Рейтинг</th></tr></thead>
+                  <thead><tr><th>Организация</th><th>Категория</th><th>Округ / адрес</th><th>Сайт в OSM</th><th>Телефонный тег OSM</th><th>Рейтинг</th></tr></thead>
                   <tbody>
                     {results.items.map((item) => <tr key={item.id}>
                       <td>
