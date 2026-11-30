@@ -43,19 +43,27 @@ def test_scoring_explained_and_weights_configurable(monkeypatch):
             "business_contact_available": "yes",
             "operator:type": "private",
         },
+        "category": "shop=car_repair",
         "categories": ["shop=car_repair"],
         "empty_name": False,
         "suspicious_name": False,
         "category_review": None,
         "invalid_coordinates": False,
-        "rating": None,
+        "rating": 0,
+        "listed_business_phone": True,
         "website_status": "NOT_TAGGED_IN_OSM",
         "has_phone": True,
         "complete_address": True,
     }
-    assert assess(row, DEFAULT_WEIGHTS, 2)[1] == 100
-    row.update(tags={}, has_phone=False, complete_address=False)
-    _, score, breakdown, _ = assess(row, DEFAULT_WEIGHTS, 0)
+    assert assess(row, DEFAULT_WEIGHTS)[1] == 100
+    row.update(
+        tags={},
+        has_phone=True,
+        complete_address=True,
+        listed_business_phone=False,
+        rating=None,
+    )
+    _, score, breakdown, _ = assess(row, DEFAULT_WEIGHTS)
     assert score == sum(value["points"] for value in breakdown.values())
     assert score < 65
     assert breakdown["phone"]["points"] == breakdown["address"]["points"] == 0
@@ -64,7 +72,7 @@ def test_scoring_explained_and_weights_configurable(monkeypatch):
         == breakdown["additional_contact"]["points"]
         == 0
     )
-    assert breakdown["website"]["points"] == 15
+    assert breakdown["website"]["points"] == breakdown["commercial"]["points"] == 0
     assert [score_band(n) for n in (44, 45, 64, 65, 79, 80)] == [
         "LOW",
         "MEDIUM",
@@ -73,7 +81,7 @@ def test_scoring_explained_and_weights_configurable(monkeypatch):
         "PROMISING",
         "VERY_PROMISING",
     ]
-    monkeypatch.setenv("LEAD_SCORE_WEIGHTS", '{"phone":20,"address":20}')
+    monkeypatch.setenv("LEAD_SCORE_WEIGHTS", '{"phone":20,"category_priority":45}')
     assert configured_weights()["phone"] == 20
     monkeypatch.setenv("LEAD_SCORE_WEIGHTS", '{"phone":"25"}')
     with pytest.raises(ValueError):

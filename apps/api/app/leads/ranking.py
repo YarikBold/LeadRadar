@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 
 from psycopg.types.json import Jsonb
 
-from app.leads.engine import age_band, assess, configured_weights, score_band
+from app.leads.engine import assess, configured_weights, score_band
 from app.osm.overpass import CITY_ID
 from app.osm.quality import ASSESS, HAS_ADDRESS, geometry_params
 from app.osm.repository import ATTRIBUTION
 
-SCORING_REVISION = 1
+SCORING_REVISION = 2
 SCORING_LOCK = 880014651
 RANK_ORDER = "q.score DESC, b.name, b.osm_type, b.osm_id"
 ELIGIBLE = """
@@ -29,6 +29,7 @@ SELECT_RESULT = """
     ST_X(b.location) AS lon, ST_Y(b.location) AS lat,
     b.fetched_at, q.qualification_type, q.score, q.score_breakdown, q.confidence,
     q.calculated_at, p.phone, p.osm_type AS phone_osm_type, p.osm_id AS phone_osm_id,
+    p.collected_at AS phone_collected_at,
     COALESCE(c.verification_status, 'UNCHECKED') AS verification_status,
     c.id AS crm_id, c.crm_status, c.priority, c.favorite
 """
@@ -45,10 +46,17 @@ async def rank_context(connection):
         return None, ""
     now = datetime.now(UTC)
     weights = configured_weights()
-    freshness = (
-        age_band(snapshot["osm_timestamp"], now) if snapshot["osm_timestamp"] else 0
+    cursor = await connection.execute(
+        """
+        SELECT count(*) AS count, max(collected_at) AS collected_at
+        FROM lead_lipetsk_phones WHERE snapshot_at=%s
+    """,
+        (snapshot["refreshed_at"],),
     )
-    key_data = json.dumps([SCORING_REVISION, weights, freshness], sort_keys=True)
+    phones = await cursor.fetchone()
+    key_data = json.dumps(
+        [SCORING_REVISION, weights, phones], sort_keys=True, default=str
+    )
     key = hashlib.sha256(key_data.encode()).hexdigest()
     cursor = await connection.execute(
         """
@@ -60,10 +68,17 @@ async def rank_context(connection):
     if await cursor.fetchone():
         return snapshot, key
 
-    cursor = await connection.execute(ASSESS, geometry_params())
+    cursor = await connection.execute(
+        f"""
+        SELECT b.*, p.phone IS NOT NULL AS listed_business_phone
+        FROM ({ASSESS}) b LEFT JOIN lead_lipetsk_phones p
+            ON p.business_id=b.id AND p.snapshot_at=%(snapshot_at)s
+        """,
+        geometry_params() | {"snapshot_at": snapshot["refreshed_at"]},
+    )
     qualifications = []
     for row in await cursor.fetchall():
-        kind, score, breakdown, confidence = assess(row, weights, freshness)
+        kind, score, breakdown, confidence = assess(row, weights)
         qualifications.append(
             {
                 "business_id": str(row["id"]),

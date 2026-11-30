@@ -1,17 +1,17 @@
 import json
 import os
-from datetime import datetime
 
 DEFAULT_WEIGHTS = {
     "phone": 25,
-    "address": 15,
-    "commercial": 15,
-    "website": 15,
-    "completeness": 10,
-    "additional_contact": 5,
-    "category_priority": 10,
-    "freshness": 5,
+    "address": 0,
+    "commercial": 0,
+    "website": 0,
+    "completeness": 20,
+    "additional_contact": 15,
+    "category_priority": 40,
+    "freshness": 0,
 }
+GATES = ("address", "commercial", "website", "freshness")
 
 PUBLIC = {
     "office=government",
@@ -201,16 +201,12 @@ def configured_weights():
     if (
         any(type(value) is not int or value < 0 for value in weights.values())
         or sum(weights.values()) != 100
+        or any(weights[key] != 0 for key in GATES)
     ):
         raise ValueError(
-            "Lead score weights must be non-negative integers totaling 100"
+            "Ranking weights must be non-negative integers totaling 100; common conditions have zero weight"
         )
     return weights
-
-
-def age_band(source_at: datetime, now: datetime):
-    age = (now - source_at).days
-    return 2 if 0 <= age <= 30 else 1 if 31 <= age <= 180 else 0
 
 
 def score_band(score: int):
@@ -223,50 +219,46 @@ def score_band(score: int):
     return "LOW"
 
 
-def assess(row, weights, freshness):
+def assess(row, weights):
     tags = row["tags"]
     kind, reason = BusinessQualificationEngine.classify(row["categories"], tags)
     good_name = not row["empty_name"] and not row["suspicious_name"]
     valid_category = row["category_review"] not in {"generic", "inconsistent"}
-    complete = [
-        good_name,
-        valid_category,
-        not row["invalid_coordinates"],
-        bool(tags.get("opening_hours")),
-        bool(tags.get("brand") or row["rating"] is not None),
-    ]
-    no_site = row["website_status"] == "NOT_TAGGED_IN_OSM"
+    phone = row.get("listed_business_phone", False)
+    hours = bool(tags.get("opening_hours"))
+    brand = bool(tags.get("brand"))
+    rating = row["rating"] is not None
     additional = tags.get("business_contact_available") == "yes"
     priority = 10 if set(row["categories"]) & HIGH_PRIORITY else 6
+    if row["category"] == "office=company":
+        priority = 5
     criteria = {
-        "phone": (int(row["has_phone"]), 1, "Непустой телефонный тег OSM"),
-        "address": (
-            int(row["complete_address"]),
+        "phone": (
+            int(phone),
             1,
-            "Номер дома и улица/место либо полный адрес OSM",
+            "Номер сверён с опубликованным деловым источником. Возможность дозвона не проверялась"
+            if phone
+            else "Есть только признак телефона либо значение недоступно",
         ),
-        "commercial": (int(kind == "COMMERCIAL"), 1, reason),
-        "website": (int(no_site), 1, "В OSM нет website, contact:website или url"),
+        "address": (0, 1, "Полный адрес — условие отбора"),
+        "commercial": (0, 1, reason),
+        "website": (0, 1, "Сайт в OSM и результат проверки учитываются при отборе"),
         "completeness": (
-            sum(complete),
-            len(complete),
-            f"Доступно {sum(complete)} из 5 признаков карточки",
+            3 * hours + brand + rating,
+            5,
+            f"Часы работы: {'да' if hours else '—'}, бренд: {'да' if brand else '—'}, рейтинг: {'да' if rating else '—'}",
         ),
         "additional_contact": (
             int(additional),
             1,
-            "В OSM указан дополнительный деловой канал",
+            "Дополнительный деловой канал: " + ("есть" if additional else "нет данных"),
         ),
         "category_priority": (
             priority if kind == "COMMERCIAL" else 0,
             10,
             "Приоритет рубрики для сайта, витрины или каталога",
         ),
-        "freshness": (
-            freshness,
-            2,
-            "Возраст версии данных OSM: до 30, 31–180 или свыше 180 дней",
-        ),
+        "freshness": (0, 1, "Дата общего снимка показана отдельно"),
     }
     breakdown = {}
     for key, (numerator, denominator, description) in criteria.items():
