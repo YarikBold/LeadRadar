@@ -16,3 +16,5 @@ HTTP-запрос поступает в Nginx, который отдаёт React
 Текущая реализация поиска ограничена Липецком. [ADR 0005 · Липецк и OpenStreetMap](adr/0005-lipetsk-osm.md).
 
 Аудит и модель CRM описаны в [ADR 0006](adr/0006-lipetsk-data-quality.md). [Отчёт по контрольному снимку](DATA_QUALITY_LIPETSK.md).
+
+Рейтинг, версии расчёта, CRM и контактный экспорт определены в [ADR 0007](adr/0007-lipetsk-lead-ranking.md).

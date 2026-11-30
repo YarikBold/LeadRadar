@@ -119,7 +119,7 @@ async def test_quality_counts_map_table_and_crm_survive_refresh(monkeypatch):
         cursor = await connection.execute("SELECT current_schema() AS name")
         assert (await cursor.fetchone())["name"] == "leadradar_lipetsk_test"
         await connection.execute(
-            "TRUNCATE osm_lipetsk_objects, osm_lipetsk_snapshot, crm_lipetsk_leads"
+            "TRUNCATE osm_lipetsk_objects, osm_lipetsk_snapshot, lead_lipetsk_activities, crm_lipetsk_leads"
         )
 
     point = {"lon": 39.5978, "lat": 52.6088}
@@ -302,3 +302,160 @@ async def test_quality_counts_map_table_and_crm_survive_refresh(monkeypatch):
                 "last_checked_at": None,
                 "current_id": None,
             }
+
+
+async def test_rank_filters_crm_and_exports_against_postgis(monkeypatch):
+    async with await connect() as connection:
+        cursor = await connection.execute("SELECT current_schema() AS name")
+        assert (await cursor.fetchone())["name"] == "leadradar_lipetsk_test"
+        await connection.execute("""
+            TRUNCATE osm_lipetsk_objects, osm_lipetsk_snapshot, crm_lipetsk_leads,
+                     lead_lipetsk_activities, lead_lipetsk_qualifications, lead_lipetsk_phones
+        """)
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    def node(osm_id, name, **tags):
+        return {
+            "type": "node",
+            "id": osm_id,
+            "lat": 52.6088,
+            "lon": 39.5978,
+            "tags": {"name": name, **tags},
+        }
+
+    full = {"addr:street": "Тестовая", "addr:housenumber": "4"}
+    phone = {"phone": "+78000000000"}
+    rows = [
+        node(21, "Кафе Синтетика", amenity="cafe", **full, **phone),
+        node(22, "Магазин без телефона", shop="books", **full),
+        node(23, "Мастерская без адреса", craft="shoemaker", **phone),
+        node(
+            24,
+            "Магазин с сайтом",
+            shop="books",
+            website="https://example.invalid",
+            **full,
+            **phone,
+        ),
+        node(25, "Ведомство", office="government", **full, **phone),
+        node(26, "Устройство", amenity="atm", **full, **phone),
+        node(
+            27, "Клиника без указания оператора", healthcare="clinic", **full, **phone
+        ),
+        node(
+            28,
+            "Частная клиника",
+            healthcare="clinic",
+            **{"operator:type": "private"},
+            **full,
+            **phone,
+        ),
+    ]
+
+    async def fetch(_):
+        return [*rows, rows[0]], datetime.now(UTC), "vk_maps"
+
+    monkeypatch.setattr(routes, "fetch_city", fetch)
+    prefix = "/api/v1/lipetsk"
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        assert (
+            await client.post(prefix + "/refresh", json={"city": "lipetsk"})
+        ).status_code == 200
+        report = (await client.get(prefix + "/top/audit")).json()["counts"]
+        assert report["total"] == 8
+        assert report["qualified"] == 2 and report["commercial"] == 5
+        assert report["with_site"] == 1 and report["without_phone"] == 1
+        assert (
+            report["no_site_with_phone"] == 6
+            and report["no_site_phone_without_full_address"] == 1
+        )
+        assert (
+            report["non_commercial"]
+            == report["uncertain"]
+            == report["public_institution"]
+            == 1
+        )
+        first = (await client.get(prefix + "/top")).json()
+        assert (
+            first["metrics"]["total"]
+            == first["metrics"]["with_phone"]
+            == first["metrics"]["full_address"]
+            == 2
+        )
+        assert {item["osm_id"] for item in first["items"]} == {21, 28}
+        assert len({item["business_id"] for item in first["items"]}) == 2
+        entry = next(item for item in first["items"] if item["osm_id"] == 21)
+        filters = {
+            "q": "сИНТЕТИКА",
+            "district": entry["district"],
+            "category": "amenity=cafe",
+            "min_score": entry["score"],
+            "sort": "score_asc",
+        }
+        assert (await client.get(prefix + "/top", params=filters)).json()["items"][0][
+            "osm_id"
+        ] == 21
+        assert (
+            await client.get(prefix + "/top", params=filters | {"q": "другое"})
+        ).json()["items"] == []
+        query = {
+            "category": ["amenity=cafe", "healthcare=clinic"],
+            "format": "xlsx",
+            "scope": "categories",
+        }
+        export = await client.get(prefix + "/top/export", params=query)
+        assert export.status_code == 200
+        book = load_workbook(BytesIO(export.content), read_only=True)
+        assert len(list(book["Лиды"].rows)) == 3
+        assert (
+            await client.get(prefix + "/top/export", params={"scope": "categories"})
+        ).status_code == 422
+        filters = {
+            "phone_and_full_address": "true",
+            "website_status": "NOT_TAGGED_IN_OSM",
+        }
+        records = (await client.get(prefix + "/businesses", params=filters)).json()[
+            "items"
+        ]
+        features = (await client.get(prefix + "/map", params=filters)).json()[
+            "features"
+        ]
+        assert {record["id"] for record in records} == {
+            feature["id"] for feature in features
+        }
+        assert len(records) == 5
+
+        business_id = entry["business_id"]
+        route = f"{prefix}/crm/{business_id}"
+        data = {
+            "crm_status": "NEGOTIATION",
+            "priority": "HIGH",
+            "favorite": True,
+            "notes": "Проверка CRM",
+            "last_contacted_at": "2026-11-30T09:00:00+00:00",
+        }
+        saved = (await client.put(route, json=data)).json()
+        assert all(saved[key] == value for key, value in data.items())
+        assert (await client.put(route, json={})).json()["id"] == saved["id"]
+        manual = await client.post(
+            route + "/website-checks",
+            json={"status": "SITE_FOUND", "reason": "Тестовое подтверждение"},
+        )
+        assert manual.status_code == 200
+        assert any(
+            item["action"] == "WEBSITE_REVIEW" for item in manual.json()["activity"]
+        )
+        assert len((await client.get(prefix + "/top")).json()["items"]) == 1
+        other = next(item for item in first["items"] if item["osm_id"] == 28)
+        await client.put(
+            f"{prefix}/crm/{other['business_id']}",
+            json={"crm_status": "DO_NOT_CONTACT"},
+        )
+        assert (await client.get(prefix + "/top")).json()["items"] == []
+        detail = (await client.get(f"{prefix}/organizations/{business_id}")).json()
+        assert detail["crm"]["verification_status"] == "SITE_FOUND"
+        assert detail["crm"]["notes"] == "Проверка CRM"
+        assert detail["business"]["website_status"] == "NOT_TAGGED_IN_OSM"

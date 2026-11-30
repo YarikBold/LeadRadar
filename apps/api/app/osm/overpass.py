@@ -95,12 +95,18 @@ def parse_result(raw: bytearray) -> tuple[list[dict], datetime]:
 
 
 async def request_city(
-    client: httpx.AsyncClient, endpoint: str, *, at: datetime | None = None
+    client: httpx.AsyncClient,
+    endpoint: str,
+    *,
+    at: datetime | None = None,
+    query: str | None = None,
 ) -> tuple[list[dict], datetime]:
     try:
         async with asyncio.timeout(68):
             async with client.stream(
-                "GET", endpoint, params={"data": city_query(at)}
+                "GET",
+                endpoint,
+                params={"data": query if query is not None else city_query(at)},
             ) as response:
                 if response.status_code == 429:
                     raise OverpassError(

@@ -9,11 +9,13 @@ from redis import asyncio as redis
 from redis.exceptions import RedisError
 
 from app.database import connect
+from app.leads.routes import router as leads_router
 from app.osm.routes import router as lipetsk_router
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="LeadRadar RU", version="0.2.0")
 app.include_router(lipetsk_router)
+app.include_router(leads_router)
 
 
 async def check_postgis() -> None:

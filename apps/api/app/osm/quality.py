@@ -15,11 +15,11 @@ COMPLETE_ADDRESS = """
 """
 
 ASSESS = f"""
-WITH city AS (SELECT ST_GeomFromGeoJSON(%(city_geometry)s::jsonb) AS geometry),
-address_flags AS (
+WITH city AS MATERIALIZED (SELECT ST_GeomFromGeoJSON(%(city_geometry)s::jsonb) AS geometry),
+address_flags AS MATERIALIZED (
     SELECT canonical_id, bool_or({COMPLETE_ADDRESS}) AS complete_address
     FROM osm_lipetsk_objects GROUP BY canonical_id
-), flags AS (
+), flags AS MATERIALIZED (
     SELECT b.*, address_flags.complete_address,
         b.name ~ '^[[:space:]]*$' AS empty_name,
         b.name !~ '^[[:space:]]*$' AND (

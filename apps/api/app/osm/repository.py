@@ -173,6 +173,8 @@ def predicates(filters):
     where = ["id = canonical_id"]
     if filters.potential_lead:
         where.append("potential_lead")
+    if filters.phone_and_full_address:
+        where.extend(("has_phone", "complete_address", HAS_ADDRESS))
     if filters.category:
         where.append("categories @> ARRAY[%(category)s]::text[]")
     if filters.district:
@@ -192,7 +194,7 @@ def predicates(filters):
 
 
 def source(filters):
-    if filters.potential_lead:
+    if filters.potential_lead or filters.phone_and_full_address:
         return f"({ASSESS}) AS qualified", geometry_params()
     return "osm_lipetsk_objects", {}
 

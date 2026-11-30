@@ -27,6 +27,7 @@ class Filters(BaseModel):
     without_phone: bool = False
     potential_lead: bool = False
     has_address: bool = False
+    phone_and_full_address: bool = False
     has_rating: bool = False
 
 

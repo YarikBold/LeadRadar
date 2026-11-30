@@ -54,7 +54,9 @@ async def audit():
             item = transform(element)
             if item and item["id"] in stored:
                 row = stored[item["id"]]
-                if item["tags"] != row["tags"] or any(
+                if any(
+                    item["tags"].get(key) != value for key, value in row["tags"].items()
+                ) or any(
                     not math.isclose(item[key], row[key], rel_tol=0, abs_tol=1e-7)
                     for key in ("lon", "lat")
                 ):

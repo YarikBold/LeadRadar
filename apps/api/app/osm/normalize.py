@@ -58,6 +58,8 @@ STORED_TAGS = (
         "brand",
         "opening_hours",
         "rating",
+        "ownership",
+        "operator:type",
     }
 )
 
@@ -129,6 +131,17 @@ def transform(element: dict) -> dict | None:
             rating = None
     except ValueError:
         rating = None
+    stored_tags = {key: value for key, value in tags.items() if key in STORED_TAGS}
+    if any(
+        tags.get(key)
+        for key in (
+            "contact:email",
+            "contact:telegram",
+            "contact:vk",
+            "contact:whatsapp",
+        )
+    ):
+        stored_tags["business_contact_available"] = "yes"
     return {
         "id": str(
             uuid5(NAMESPACE_URL, f"https://www.openstreetmap.org/{osm_type}/{osm_id}")
@@ -140,7 +153,7 @@ def transform(element: dict) -> dict | None:
         "lat": lat,
         "category": categories[0],
         "categories": categories,
-        "tags": {key: value for key, value in tags.items() if key in STORED_TAGS},
+        "tags": stored_tags,
         "website_status": "TAGGED_IN_OSM"
         if set(tags).intersection(WEBSITE_TAGS)
         else "NOT_TAGGED_IN_OSM",
