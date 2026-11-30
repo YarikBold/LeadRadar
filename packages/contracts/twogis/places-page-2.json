@@ -1,0 +1,16 @@
+{
+  "meta": {"api_version": "3.0", "code": 200, "issue_date": "20261130"},
+  "result": {
+    "items": [
+      {
+        "id": "70000009999999902",
+        "name": "Синтетическая мастерская B",
+        "type": "branch",
+        "point": {"lat": 55.752, "lon": 37.624},
+        "reviews": {"general_rating": 4.5, "general_review_count": 3},
+        "contact_groups": [{"contacts": [{"type": "phone", "value": "+70000000000"}]}]
+      }
+    ],
+    "total": 2
+  }
+}

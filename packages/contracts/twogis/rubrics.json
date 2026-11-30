@@ -1,0 +1,23 @@
+{
+  "meta": {"api_version": "2.0", "code": 200},
+  "result": {
+    "items": [
+      {
+        "id": "990000",
+        "name": "Тестовая группа",
+        "region_id": "99901",
+        "type": "general_rubric",
+        "rubrics": [
+          {
+            "id": "990001",
+            "parent_id": "990000",
+            "name": "Тестовое ремесло",
+            "region_id": "99901",
+            "type": "rubric"
+          }
+        ]
+      }
+    ],
+    "total": 1
+  }
+}

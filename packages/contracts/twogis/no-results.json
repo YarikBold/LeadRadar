@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "api_version": "3.0",
+    "code": 404,
+    "error": {"message": "Results not found", "type": "itemNotFound"}
+  }
+}
