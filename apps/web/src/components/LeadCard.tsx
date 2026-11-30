@@ -5,6 +5,7 @@ import {
   type CRMForm, type CRMLead, type Lead,
 } from '../ranking'
 import AppHeader from './AppHeader'
+import WebsitePanel from './WebsitePanel'
 
 const scoreLabels: Record<string, string> = {
   phone: 'Телефон', address: 'Полный адрес', commercial: 'Коммерческая категория',
@@ -86,7 +87,10 @@ export default function LeadCard({ id }: { id: string }) {
               <div><dt>Категория</dt><dd>{categoryLabel(business.category)}</dd></div>
               <div><dt>Адрес</dt><dd>{business.address ?? '—'}</dd></div>
               <div><dt>Округ</dt><dd>{business.district ?? '—'}</dd></div>
-              <div><dt>Телефон</dt><dd>{business.phone ? <a href={`tel:${business.phone}`}>{business.phone}</a> : 'Значение недоступно'}</dd></div>
+              <div><dt>Телефон</dt><dd>{business.phone ? <a href={`tel:${business.phone}`}>{business.phone}</a> : business.has_phone ? 'Номер отмечен в OSM, значение не сверено' : 'Номер не указан'}</dd></div>
+              {business.phone_source_url && business.phone_collected_at && <div><dt>Сверка номера</dt><dd>
+                <a href={business.phone_source_url}>OSM</a> · {date.format(new Date(business.phone_collected_at))}<small>Дозвон не проверен</small>
+              </dd></div>}
               <div><dt>Координаты</dt><dd>{business.lat.toFixed(5)}, {business.lon.toFixed(5)}</dd></div>
               <div><dt>Источник</dt><dd><a href={business.source_url}>{business.source}</a></dd></div>
               <div><dt>Дата снимка</dt><dd>{date.format(new Date(business.fetched_at))}</dd></div>
@@ -105,6 +109,7 @@ export default function LeadCard({ id }: { id: string }) {
             </dl>
           </section>
         </div>}
+        {business && <WebsitePanel id={id} />}
         {detail && <section id="crm" className="panel rank-section">
           <div className="filter-head">
             <h2>CRM</h2>

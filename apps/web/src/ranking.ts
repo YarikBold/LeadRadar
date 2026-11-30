@@ -24,6 +24,7 @@ export type Lead = {
   address: string | null
   phone: string | null
   phone_source_url: string | null
+  phone_collected_at: string | null
   osm_id: number
   osm_type: 'node' | 'way' | 'relation'
   lat: number

@@ -429,6 +429,24 @@ async def test_rank_filters_crm_and_exports_against_postgis(monkeypatch):
         assert len(records) == 5
 
         business_id = entry["business_id"]
+        observations = f"{prefix}/organizations/{business_id}/website-checks"
+        observed = await client.post(observations, json={"method": "OSM"})
+        assert observed.status_code == 200
+        detected = observed.json()
+        assert detected["source_url"].endswith("/node/21")
+        assert detected["access_status"] == "NO_CANDIDATE"
+        assert (await client.post(observations, json={"method": "OSM"})).json()[
+            "id"
+        ] == detected["id"]
+        assert (await client.get(observations)).json()["items"][0]["id"] == detected[
+            "id"
+        ]
+        forbidden = await client.post(
+            observations,
+            json={"method": "OPERATOR", "candidate_url": "http://localhost"},
+        )
+        assert forbidden.status_code == 422
+        assert len((await client.get(prefix + "/top")).json()["items"]) == 2
         route = f"{prefix}/crm/{business_id}"
         data = {
             "crm_status": "NEGOTIATION",
