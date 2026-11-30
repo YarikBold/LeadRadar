@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import LeadCard from './components/LeadCard'
+import { CrmDirectory, QualificationReview } from './components/LeadDirectories'
+import TopLeads from './components/TopLeads'
 import Explorer from './components/Explorer'
 import './styles.css'
 
@@ -80,6 +83,23 @@ function StatusPage() {
   )
 }
 
-const isStatus = window.location.pathname.replace(/\/$/, '') === '/status'
-if (isStatus) document.title = 'LeadRadar RU · Состояние системы'
-createRoot(document.getElementById('root')!).render(isStatus ? <StatusPage /> : <Explorer />)
+const path = window.location.pathname.replace(/\/$/, '') || '/'
+const organization = path.match(/^\/top\/organization\/([0-9a-f-]{36})$/i)
+let page = <Explorer />
+if (path === '/status') {
+  document.title = 'LeadRadar RU · Состояние системы'
+  page = <StatusPage />
+} else if (organization) {
+  document.title = 'LeadRadar RU · Карточка'
+  page = <LeadCard id={organization[1]} />
+} else if (path === '/crm') {
+  document.title = 'LeadRadar RU · CRM'
+  page = <CrmDirectory />
+} else if (path === '/top/review') {
+  document.title = 'LeadRadar RU · Ручная проверка'
+  page = <QualificationReview />
+} else if (path === '/top') {
+  document.title = 'LeadRadar RU · TOP 100'
+  page = <TopLeads />
+}
+createRoot(document.getElementById('root')!).render(page)

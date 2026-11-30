@@ -17,3 +17,5 @@ curl --fail --silent --show-error --max-time 10 "$base_url/api/v1/lipetsk/summar
   python3 -c 'import json, sys; summary = json.load(sys.stdin); assert summary["total"] == summary["with_website"] + summary["without_website"]; assert len(summary["districts"]) >= 4'
 curl --fail --silent --show-error --max-time 10 "$base_url/api/v1/lipetsk/quality" |
   python3 -c 'import json, sys; audit = json.load(sys.stdin); assert audit["counts"]["potential_leads"] <= audit["summary"]["total"]'
+curl --fail --silent --show-error --max-time 10 "$base_url/api/v1/lipetsk/top" |
+  python3 -c 'import json, sys; data = json.load(sys.stdin); assert len(data["items"]) <= min(100, data["metrics"]["total"])'

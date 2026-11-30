@@ -15,6 +15,7 @@ export type Filters = {
   without_phone: boolean
   potential_lead: boolean
   has_address: boolean
+  phone_and_full_address: boolean
   has_rating: boolean
 }
 
@@ -26,6 +27,7 @@ export const emptyFilters: Filters = {
   without_phone: false,
   potential_lead: false,
   has_address: false,
+  phone_and_full_address: false,
   has_rating: false,
 }
 

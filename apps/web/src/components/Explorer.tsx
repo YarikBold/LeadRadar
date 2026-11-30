@@ -5,6 +5,7 @@ import {
   type Summary, type WebsiteStatus,
 } from '../lipetsk'
 
+import AppHeader from './AppHeader'
 import QualityPanel from './QualityPanel'
 
 const CityMap = lazy(() => import('./CityMap'))
@@ -19,6 +20,7 @@ const metrics = [
 const conditions = [
   ['has_phone', 'Есть телефон'],
   ['has_address', 'Есть адрес'],
+  ['phone_and_full_address', 'Телефон и полный адрес'],
   ['has_rating', 'Есть рейтинг'],
 ] as const
 
@@ -147,12 +149,7 @@ export default function Explorer() {
 
   return (
     <div className="explorer">
-      <header className="site-header">
-        <div className="frame toolbar">
-          <a className="wordmark" href="/"><span className="brand-icon" aria-hidden="true" />LeadRadar <span>RU</span></a>
-          <a className="diagnostic-link" href="/status">Состояние системы</a>
-        </div>
-      </header>
+      <AppHeader />
       <main className="frame workspace">
         <section className="intro">
           <div>
