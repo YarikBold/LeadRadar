@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api, categoryLabel, date, number } from '../lipetsk'
 import {
-  confidenceLabels, crmStatuses, priorities, priorityLabels, saveLead, statusLabels, verificationStatuses,
-  type CRMForm, type CRMLead, type Lead,
+  confidenceLabels, crmStatuses, domainLabels, phoneAuditLabels, phoneLabels, priorities, priorityLabels, qualificationLabels, saveLead, statusLabels, verificationStatuses,
+  type CRMForm, type CRMLead, type Lead, type ReviewHistory,
 } from '../ranking'
 import AppHeader from './AppHeader'
 import WebsitePanel from './WebsitePanel'
@@ -21,7 +21,7 @@ function localDate(value: string | null) {
 }
 
 export default function LeadCard({ id }: { id: string }) {
-  const [detail, setDetail] = useState<{ business: Lead | null; crm: CRMLead | null }>()
+  const [detail, setDetail] = useState<{ business: Lead | null; crm: CRMLead | null; history: ReviewHistory }>()
   const [form, setForm] = useState<CRMForm>()
   const [status, setStatus] = useState<Lead['verification_status']>('NEEDS_REVIEW')
   const [reason, setReason] = useState('')
@@ -31,7 +31,7 @@ export default function LeadCard({ id }: { id: string }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    void api<{ business: Lead | null; crm: CRMLead | null }>(`/organizations/${id}`, { signal: controller.signal }).then((data) => {
+    void api<{ business: Lead | null; crm: CRMLead | null; history: ReviewHistory }>(`/organizations/${id}`, { signal: controller.signal }).then((data) => {
       if (controller.signal.aborted) return
       setDetail(data)
       if (data.crm) setForm(data.crm)
@@ -87,7 +87,11 @@ export default function LeadCard({ id }: { id: string }) {
               <div><dt>Категория</dt><dd>{categoryLabel(business.category)}</dd></div>
               <div><dt>Адрес</dt><dd>{business.address ?? '—'}</dd></div>
               <div><dt>Округ</dt><dd>{business.district ?? '—'}</dd></div>
-              <div><dt>Телефон</dt><dd>{business.phone ? <a href={`tel:${business.phone}`}>{business.phone}</a> : business.has_phone ? 'Номер отмечен в OSM, значение не сверено' : 'Номер не указан'}</dd></div>
+              <div><dt>Телефон</dt><dd>{business.phone ? <a href={`tel:${business.phone}`}>{business.phone}</a> : phoneLabels[business.phone_status]}</dd></div>
+              {business.phone_audit_outcome && <div><dt>Аудит телефонных тегов</dt><dd>
+                {phoneAuditLabels[business.phone_audit_outcome]}
+                <small>{[...new Set(business.phone_audit?.flatMap((record) => Object.keys(record.keys)) ?? [])].join(', ') || '—'}{business.phone_audit_at && ` · ${date.format(new Date(business.phone_audit_at))}`}</small>
+              </dd></div>}
               {business.phone_source_url && business.phone_collected_at && <div><dt>Сверка номера</dt><dd>
                 <a href={business.phone_source_url}>OSM</a> · {date.format(new Date(business.phone_collected_at))}<small>Дозвон не проверен</small>
               </dd></div>}
@@ -99,7 +103,15 @@ export default function LeadCard({ id }: { id: string }) {
             </dl>
           </section>
           <section className="panel rank-section">
-            <h2>Lead Score · {number.format(business.score)}</h2>
+            <h2>Lead Fit Score · {number.format(business.score)}</h2>
+            <p className="muted">Предварительная оценка соответствия по рубрике и качеству карточки.</p>
+            <dl className="quality-list">
+              <div><dt>Контактная доступность</dt><dd>{phoneLabels[business.phone_status]}</dd></div>
+              <div><dt>Тип организации</dt><dd>{qualificationLabels[business.qualification_type]}</dd></div>
+              <div><dt>Собственный сайт</dt><dd>{business.own_website_confirmed ? 'Подтверждён' : 'Не подтверждён'}</dd></div>
+              {business.domain_status && <div><dt>Проверка домена</dt><dd>{domainLabels[business.domain_status]}</dd></div>}
+              <div><dt>Основание статуса</dt><dd>{business.review_reason}</dd></div>
+            </dl>
             <p className="muted">Достоверность: {confidenceLabels[business.confidence].toLowerCase()} · {date.format(new Date(business.calculated_at))}</p>
             <dl className="quality-list">
               {Object.entries(scoreLabels).map(([key, title]) => {
@@ -109,6 +121,20 @@ export default function LeadCard({ id }: { id: string }) {
             </dl>
           </section>
         </div>}
+        {detail && (detail.history.scores.length > 0 || detail.history.decisions.length > 0) && <details className="panel ranking-tools">
+          <summary>История оценок и решений</summary>
+          <ul className="history-list website-history">
+            {detail.history.scores.map((entry, index) => <li key={`${entry.model_revision}-${entry.recorded_at}-${index}`}>
+              <strong>Lead Fit Score {entry.score} · версия {entry.model_revision}</strong>
+              <span>{entry.origin === 'EXCEL_AUDIT' ? 'Из Excel-аудита' : date.format(new Date(entry.calculated_at ?? entry.recorded_at))}</span>
+            </li>)}
+            {detail.history.decisions.map((entry) => <li key={entry.id}>
+              <time dateTime={entry.created_at}>{date.format(new Date(entry.created_at))}</time>
+              <div><strong>{entry.kind === 'WEBSITE' ? domainLabels[entry.decision] : qualificationLabels[entry.decision]}</strong>
+                <p>{entry.reason}{entry.source_url && <> · <a href={entry.source_url} rel="noreferrer" target="_blank">Источник</a></>}</p></div>
+            </li>)}
+          </ul>
+        </details>}
         {business && <WebsitePanel id={id} />}
         {detail && <section id="crm" className="panel rank-section">
           <div className="filter-head">

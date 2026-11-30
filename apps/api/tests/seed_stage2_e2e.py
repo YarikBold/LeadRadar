@@ -53,6 +53,17 @@ async def seed():
                         **phone,
                     },
                 ),
+                node(4, "Тестовый книжный", {"shop": "books", **full, **phone}),
+                node(5, "Тестовый филиал", {"shop": "books", **full, **phone}),
+                node(6, "Тестовый домен", {"shop": "books", **full, **phone}),
+                node(
+                    7,
+                    "Тестовый клуб",
+                    {"leisure": "sports_centre", **full, "contact:mobile": "уточнить"},
+                ),
+                node(
+                    8, "Тестовое ведомство", {"office": "government", **full, **phone}
+                ),
             ],
             datetime.now(UTC),
             "vk_maps",
@@ -60,6 +71,18 @@ async def seed():
 
     routes.fetch_city = fetch
     await routes.refresh(routes.RefreshRequest(city="lipetsk"))
+    async with await connect() as connection, connection.transaction():
+        await connection.execute("""
+            INSERT INTO lead_lipetsk_phones (business_id, snapshot_at, phone, osm_type, osm_id)
+            SELECT id, fetched_at, '+78000000000', osm_type, osm_id
+            FROM osm_lipetsk_objects WHERE osm_id=4
+        """)
+        await connection.execute("""
+            INSERT INTO lead_lipetsk_reviews (business_id, kind, decision, reason, source_url)
+            SELECT id, 'WEBSITE', CASE osm_id WHEN 5 THEN 'CHAIN_WEBSITE_REVIEW' ELSE 'UNVERIFIED' END,
+                   'Источник для изолированного теста', 'https://example.com'
+            FROM osm_lipetsk_objects WHERE osm_id IN (5, 6)
+        """)
 
 
 asyncio.run(seed())

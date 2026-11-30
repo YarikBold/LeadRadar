@@ -1,18 +1,19 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, apiRoot, categoryLabel, date, number, type Boundary, type Business, type BusinessMap } from '../lipetsk'
-import { confidenceLabels, saveLead, statusLabels, type Lead, type RankResult } from '../ranking'
+import { confidenceLabels, phoneLabels, saveLead, statusLabels, type Lead, type RankResult } from '../ranking'
 import AppHeader from './AppHeader'
+import LeadSections from './LeadSections'
 
 const CityMap = lazy(() => import('./CityMap'))
 const labels = {
-  total: 'Всего потенциальных лидов', with_phone: 'С телефоном в OSM',
-  full_address: 'С полным адресом', very_promising: 'Очень перспективные',
-  average_score: 'Средний Lead Score',
+  total: 'Всего потенциальных лидов', with_exportable_phone: 'С конкретным номером',
+  phone_tag_without_value: 'Только телефонный тег', full_address: 'С полным адресом',
+  average_score: 'Средний Lead Fit Score',
 } as const
-const levels = { VERY_PROMISING: 'Очень перспективный', PROMISING: 'Перспективный', MEDIUM: 'Средний приоритет', LOW: 'Низкий приоритет' }
+const levels = { VERY_PROMISING: 'Очень высокое соответствие', PROMISING: 'Высокое соответствие', MEDIUM: 'Среднее соответствие', LOW: 'Низкое соответствие' }
 const kinds = { commercial: 'Коммерческие', non_commercial: 'Некоммерческие',
   public_institution: 'Государственные и муниципальные', uncertain: 'На ручную проверку' }
-const blankFilters = { q: '', category: '', district: '', min_score: '', sort: 'score_desc' }
+const blankFilters = { q: '', category: '', district: '', min_score: '', phone_value: '', sort: 'score_desc' }
 
 function download(format: string, scope: string, query = '') {
   const params = new URLSearchParams(query)
@@ -88,12 +89,13 @@ export default function TopLeads() {
         <section className="intro">
           <div>
             <p className="eyebrow">Коммерческие организации · Липецк</p>
-            <h1>TOP 100</h1>
-            <p className="snapshot">Организации с телефоном и полным адресом, у которых в OSM не указан сайт.</p>
+            <h1>Активные лиды</h1>
+            <p className="snapshot">TOP 100 по предварительному Lead Fit Score. Отсутствие сайта в OSM требует проверки.</p>
           </div>
           <a className="primary" href={download('xlsx', 'top', query)}>Скачать XLSX</a>
         </section>
 
+        <LeadSections />
         <section className="metrics rank-metrics" aria-label="Статистика рейтинга">
           {Object.entries(labels).map(([key, title]) => {
             const value = result?.metrics[key as keyof typeof labels]
@@ -131,6 +133,8 @@ export default function TopLeads() {
               <option value="name">По названию</option>
               <option value="updated">По дате обновления</option>
             </select></div>
+          <label className="lead-phone-filter"><input type="checkbox" checked={Boolean(form.phone_value)} onChange={(event) =>
+            setForm({ ...form, phone_value: event.target.checked ? 'true' : '' })} /> Есть конкретный номер телефона</label>
           <button type="submit" className="primary">Применить</button>
           {query && <button type="button" className="text-action" onClick={() => {
             setForm(blankFilters); setQuery(''); setFocused(undefined)
@@ -151,7 +155,7 @@ export default function TopLeads() {
                   <h3><a href={`/top/organization/${row.business_id}`}>{row.name}</a></h3>
                   <p>{categoryLabel(row.category)} · {row.district ?? 'Округ не указан'}</p>
                   <p>{row.address}</p>
-                  <p>{row.phone ? <a href={`tel:${row.phone}`}>{row.phone}</a> : 'Номер недоступен для выгрузки'} · {statusLabels[row.verification_status]}</p>
+                  <p>{row.phone ? <a href={`tel:${row.phone}`}>{row.phone}</a> : phoneLabels[row.phone_status]} · {statusLabels[row.verification_status]}</p>
                   <div className="rank-actions">
                     <button className="text-action" type="button" onClick={() => {
                       setFocused({ ...row, id: row.business_id, rating: null })

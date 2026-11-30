@@ -223,3 +223,14 @@ footer a { color: var(--muted); }
 .fallback-point, .fallback-credit { position: absolute; padding: 0.25rem 0.5rem; background: white; font-size: 0.75rem; }
 .fallback-point { bottom: 1.5rem; left: 0.5rem; max-width: calc(100% - 1rem); }
 .fallback-credit { bottom: 0; right: 0; }
+
+.lead-sections { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+.lead-sections a { border: 1px solid #c9d8e6; border-radius: 0.5rem; padding: 0.65rem; text-decoration: none; }
+.lead-sections a[aria-current='page'] { background: #e4effd; border-color: #87abd6; font-weight: 650; }
+.lead-phone-filter { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; }
+.lead-review-list > li { align-items: start; }
+.lead-review-list p { margin: 0.35rem 0; overflow-wrap: anywhere; }
+.lead-review-form { display: grid; gap: 0.5rem; width: min(100%, 24rem); }
+@media (max-width: 640px) {
+  .lead-review-list > li { flex-direction: column; }
+}

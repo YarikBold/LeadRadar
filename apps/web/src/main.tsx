@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import LeadCard from './components/LeadCard'
-import { CrmDirectory, QualificationReview } from './components/LeadDirectories'
+import { CrmDirectory, ReviewDirectory } from './components/LeadDirectories'
+import { reviewSections, type ReviewSection } from './components/LeadSections'
 import TopLeads from './components/TopLeads'
 import Explorer from './components/Explorer'
 import './styles.css'
@@ -95,9 +96,10 @@ if (path === '/status') {
 } else if (path === '/crm') {
   document.title = 'LeadRadar RU · CRM'
   page = <CrmDirectory />
-} else if (path === '/top/review') {
-  document.title = 'LeadRadar RU · Ручная проверка'
-  page = <QualificationReview />
+} else if (Object.values(reviewSections).some(([, url]) => path === url)) {
+  const section = (Object.keys(reviewSections) as ReviewSection[]).find((key) => reviewSections[key][1] === path)!
+  document.title = `LeadRadar RU · ${reviewSections[section][0]}`
+  page = <ReviewDirectory section={section} />
 } else if (path === '/top') {
   document.title = 'LeadRadar RU · TOP 100'
   page = <TopLeads />
