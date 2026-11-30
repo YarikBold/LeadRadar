@@ -5,24 +5,27 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from app.database import connect
 from app.osm import repository
 from app.osm.normalize import deduplicate, transform
 from app.osm.overpass import BOUNDARY, CITY_ID, OverpassError, fetch_city
+from app.osm.phone_quality import phone_quality
 
 router = APIRouter(prefix="/api/v1/lipetsk", tags=["Lipetsk"])
 WebsiteStatus = Literal["NOT_TAGGED_IN_OSM", "TAGGED_IN_OSM"]
 CACHE_TTL = timedelta(hours=24)
-REFRESH_LOCK = 880014650
 
 
 class Filters(BaseModel):
+    snapshot_at: AwareDatetime | None = None
     category: str | None = Field(default=None, max_length=250)
     district: str | None = Field(default=None, max_length=100)
     website_status: WebsiteStatus | None = None
     has_phone: bool = False
+    without_phone: bool = False
+    potential_lead: bool = False
     has_address: bool = False
     has_rating: bool = False
 
@@ -42,6 +45,12 @@ async def summary():
         return await repository.summary(connection)
 
 
+@router.get("/quality")
+async def quality():
+    async with await connect() as connection:
+        return await repository.quality_report(connection)
+
+
 @router.get("/businesses")
 async def businesses(
     filters: Annotated[Filters, Query()],
@@ -49,13 +58,19 @@ async def businesses(
     offset: Annotated[int, Query(ge=0, le=100000)] = 0,
 ):
     async with await connect() as connection:
-        return await repository.businesses(connection, filters, limit, offset)
+        try:
+            return await repository.businesses(connection, filters, limit, offset)
+        except repository.SnapshotChanged as error:
+            raise HTTPException(409, "snapshot_changed") from error
 
 
 @router.get("/map")
 async def business_map(filters: Annotated[Filters, Query()]):
     async with await connect() as connection:
-        return await repository.map_features(connection, filters)
+        try:
+            return await repository.map_features(connection, filters)
+        except repository.SnapshotChanged as error:
+            raise HTTPException(409, "snapshot_changed") from error
 
 
 async def pause_refresh(connection, delay, error):
@@ -69,7 +84,7 @@ async def pause_refresh(connection, delay, error):
 async def refresh(request: RefreshRequest):
     async with await connect() as connection:
         cursor = await connection.execute(
-            "SELECT pg_try_advisory_lock(%s) AS locked", (REFRESH_LOCK,)
+            "SELECT pg_try_advisory_lock(%s) AS locked", (repository.REFRESH_LOCK,)
         )
         if not (await cursor.fetchone())["locked"]:
             raise HTTPException(
@@ -119,13 +134,19 @@ async def refresh(request: RefreshRequest):
             ) from error
 
         now = datetime.now(UTC)
+        unique = {row["id"]: row for row in accepted}
+        canonical = deduplicate(accepted)
+        phone_counts = phone_quality(
+            unique.values(), {row["id"]: row["canonical_id"] for row in canonical}
+        )
         await repository.replace_snapshot(
             connection,
-            deduplicate(accepted),
+            canonical,
             now,
             timestamp,
             provider,
             len(elements),
             now + CACHE_TTL,
+            phone_counts,
         )
         return {"result": "updated", **await repository.summary(connection)}

@@ -55,6 +55,12 @@ jobs:
           test "$(docker exec "$POSTGIS_CONTAINER" psql -U leadradar -d leadradar -Atc             "SELECT to_regclass('public.osm_lipetsk_objects') IS NOT NULL")" = t
           uv run --locked alembic upgrade head
           uv run --locked pytest -q tests/test_lipetsk_postgis.py
+          before=$(docker exec "$POSTGIS_CONTAINER" psql -U leadradar -d leadradar -Atc 'SELECT count(*) FROM leadradar_lipetsk_test.osm_lipetsk_objects')
+          uv run --locked alembic downgrade 0001_lipetsk_snapshot
+          uv run --locked alembic upgrade head
+          after=$(docker exec "$POSTGIS_CONTAINER" psql -U leadradar -d leadradar -Atc 'SELECT count(*) FROM leadradar_lipetsk_test.osm_lipetsk_objects')
+          test "$before" -gt 0
+          test "$before" = "$after"
 
   compose-smoke:
     runs-on: ubuntu-latest

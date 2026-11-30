@@ -1,6 +1,11 @@
+from contextlib import asynccontextmanager
+
 from psycopg.types.json import Jsonb
 
 from app.osm.overpass import CITY, CITY_ID, DISTRICTS
+from app.osm.quality import ASSESS, HAS_ADDRESS, audit_details, geometry_params
+
+REFRESH_LOCK = 880014650
 
 ATTRIBUTION = {
     "text": "© OpenStreetMap contributors",
@@ -73,7 +78,14 @@ async def snapshot_state(connection):
 
 
 async def replace_snapshot(
-    connection, records, now, osm_timestamp, provider, fetched, next_attempt
+    connection,
+    records,
+    now,
+    osm_timestamp,
+    provider,
+    fetched,
+    next_attempt,
+    phone_counts,
 ):
     async with connection.transaction():
         await connection.execute(UPSERT, {"rows": Jsonb(records), "fetched_at": now})
@@ -84,10 +96,18 @@ async def replace_snapshot(
             """
             UPDATE osm_lipetsk_snapshot
             SET refreshed_at=%s, osm_timestamp=%s, provider=%s, fetched=%s,
-                next_attempt_at=%s, last_error=NULL
+                next_attempt_at=%s, last_error=NULL, phone_quality=%s
             WHERE relation_id=%s
             """,
-            (now, osm_timestamp, provider, fetched, next_attempt, CITY_ID),
+            (
+                now,
+                osm_timestamp,
+                provider,
+                fetched,
+                next_attempt,
+                Jsonb(phone_counts),
+                CITY_ID,
+            ),
         )
 
 
@@ -96,27 +116,40 @@ async def summary(connection):
         await connection.execute(
             "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
         )
-        snapshot = await snapshot_state(connection)
-        cursor = await connection.execute("""
-            SELECT count(*) AS retained, count(*) FILTER (WHERE id=canonical_id) AS total,
-                   count(*) FILTER (
-                       WHERE id=canonical_id AND website_status='NOT_TAGGED_IN_OSM'
-                   ) AS without_website,
-                   count(*) FILTER (WHERE id=canonical_id AND NOT has_phone) AS without_phone
-            FROM osm_lipetsk_objects
-        """)
-        totals = await cursor.fetchone()
-        cursor = await connection.execute("""
-            SELECT tag.value AS category, count(*) AS count
-            FROM osm_lipetsk_objects, unnest(categories) AS tag(value)
-            WHERE id=canonical_id GROUP BY tag.value ORDER BY count DESC, tag.value
-        """)
-        categories = await cursor.fetchall()
-        cursor = await connection.execute("""
-            SELECT district, count(*) AS count FROM osm_lipetsk_objects
-            WHERE id=canonical_id GROUP BY district
-        """)
-        counts = {row["district"]: row["count"] for row in await cursor.fetchall()}
+        return await snapshot_summary(connection)
+
+
+async def quality_report(connection):
+    async with connection.transaction():
+        await connection.execute(
+            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+        )
+        data = await snapshot_summary(connection)
+        return {"summary": data, **await audit_details(connection)}
+
+
+async def snapshot_summary(connection):
+    snapshot = await snapshot_state(connection)
+    cursor = await connection.execute("""
+        SELECT count(*) AS retained, count(*) FILTER (WHERE id=canonical_id) AS total,
+               count(*) FILTER (
+                   WHERE id=canonical_id AND website_status='NOT_TAGGED_IN_OSM'
+               ) AS without_website,
+               count(*) FILTER (WHERE id=canonical_id AND NOT has_phone) AS without_phone
+        FROM osm_lipetsk_objects
+    """)
+    totals = await cursor.fetchone()
+    cursor = await connection.execute("""
+        SELECT tag.value AS category, count(*) AS count
+        FROM osm_lipetsk_objects, unnest(categories) AS tag(value)
+        WHERE id=canonical_id GROUP BY tag.value ORDER BY count DESC, tag.value
+    """)
+    categories = await cursor.fetchall()
+    cursor = await connection.execute("""
+        SELECT district, count(*) AS count FROM osm_lipetsk_objects
+        WHERE id=canonical_id GROUP BY district
+    """)
+    counts = {row["district"]: row["count"] for row in await cursor.fetchall()}
     districts = [
         {
             "district": feature["properties"]["name"],
@@ -138,15 +171,19 @@ async def summary(connection):
 
 def predicates(filters):
     where = ["id = canonical_id"]
+    if filters.potential_lead:
+        where.append("potential_lead")
     if filters.category:
         where.append("categories @> ARRAY[%(category)s]::text[]")
     if filters.district:
         where.append("district = %(district)s")
+    if filters.without_phone:
+        where.append("NOT has_phone")
     if filters.website_status:
         where.append("website_status = %(website_status)s")
     for key, clause in (
         ("has_phone", "has_phone"),
-        ("has_address", "address IS NOT NULL"),
+        ("has_address", HAS_ADDRESS),
         ("has_rating", "rating IS NOT NULL"),
     ):
         if getattr(filters, key):
@@ -154,20 +191,41 @@ def predicates(filters):
     return " AND ".join(where)
 
 
-async def businesses(connection, filters, limit, offset):
-    where = predicates(filters)
-    params = filters.model_dump() | {"limit": limit, "offset": offset}
+def source(filters):
+    if filters.potential_lead:
+        return f"({ASSESS}) AS qualified", geometry_params()
+    return "osm_lipetsk_objects", {}
+
+
+class SnapshotChanged(Exception):
+    """The client requested an earlier version of the catalog."""
+
+
+@asynccontextmanager
+async def read_snapshot(connection, expected):
     async with connection.transaction():
         await connection.execute(
             "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
         )
+        if expected is not None:
+            state = await snapshot_state(connection)
+            if not state or state["refreshed_at"] != expected:
+                raise SnapshotChanged
+        yield
+
+
+async def businesses(connection, filters, limit, offset):
+    where = predicates(filters)
+    table, extra = source(filters)
+    params = filters.model_dump() | extra | {"limit": limit, "offset": offset}
+    async with read_snapshot(connection, filters.snapshot_at):
         cursor = await connection.execute(
-            f"SELECT count(*) AS total FROM osm_lipetsk_objects WHERE {where}", params
+            f"SELECT count(*) AS total FROM {table} WHERE {where}", params
         )
         total = (await cursor.fetchone())["total"]
         cursor = await connection.execute(
             f"""
-            SELECT {OBJECT_COLUMNS} FROM osm_lipetsk_objects WHERE {where}
+            SELECT {OBJECT_COLUMNS} FROM {table} WHERE {where}
             ORDER BY name, osm_type, osm_id LIMIT %(limit)s OFFSET %(offset)s
             """,
             params,
@@ -180,13 +238,16 @@ async def businesses(connection, filters, limit, offset):
 
 
 async def map_features(connection, filters):
-    cursor = await connection.execute(
-        f"""
-        SELECT id, name, website_status, ST_X(location) AS lon, ST_Y(location) AS lat
-        FROM osm_lipetsk_objects WHERE {predicates(filters)}
-        """,
-        filters.model_dump(),
-    )
+    table, extra = source(filters)
+    async with read_snapshot(connection, filters.snapshot_at):
+        cursor = await connection.execute(
+            f"""
+            SELECT id, name, website_status, ST_X(location) AS lon, ST_Y(location) AS lat
+            FROM {table} WHERE {predicates(filters)}
+            """,
+            filters.model_dump() | extra,
+        )
+        rows = await cursor.fetchall()
     return {
         "type": "FeatureCollection",
         "attribution": ATTRIBUTION,
@@ -200,6 +261,6 @@ async def map_features(connection, filters):
                     "website_status": row["website_status"],
                 },
             }
-            for row in await cursor.fetchall()
+            for row in rows
         ],
     }

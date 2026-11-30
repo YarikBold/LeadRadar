@@ -12,6 +12,7 @@ from app.osm.overpass import (
     city_query,
     fetch_city,
 )
+from app.osm.phone_quality import phone_quality
 
 pytestmark = pytest.mark.anyio
 
@@ -49,6 +50,9 @@ def test_query_uses_the_administrative_boundary_and_all_element_types():
     assert 'nwr["name"]' in query and 'nwr["name:ru"]' in query
     assert "out center;out count;" in query
     assert len(BOUNDARY["features"]) == 5
+    archived = city_query(datetime(2026, 11, 30, 7, 52, 5, tzinfo=UTC))
+    assert '[date:"2026-11-30T07:52:05Z"]' in archived
+    assert "[date:" not in query
 
 
 def test_normalization_tracks_source_signals_and_supported_types():
@@ -65,7 +69,7 @@ def test_normalization_tracks_source_signals_and_supported_types():
     assert transform(object_at(craft="vacant", amenity="bench")) is None
 
 
-def test_dedup_preserves_branches_and_positive_website_evidence():
+def test_dedup_preserves_all_different_osm_ids_even_with_shared_phone():
     result = deduplicate(
         [
             transform(object_at(phone="+70000000000")),
@@ -80,7 +84,8 @@ def test_dedup_preserves_branches_and_positive_website_evidence():
     )
     assert len(result) == 3
     canonical = [item for item in result if item["id"] == item["canonical_id"]]
-    assert len(canonical) == 2
+    assert len(canonical) == 3
+    assert all("phones" not in item for item in canonical)
     assert (
         next(item for item in canonical if item["osm_type"] == "way")["website_status"]
         == "TAGGED_IN_OSM"
@@ -134,3 +139,21 @@ async def test_partial_result_is_not_a_snapshot():
     async with httpx.AsyncClient(transport=transport) as client:
         with pytest.raises(OverpassError, match="invalid_or_partial_response"):
             await fetch_city(client)
+
+
+def test_phone_audit_counts_distinct_organizations_and_phone_formats():
+    first = transform(object_at(phone="+7 (000) 000-00-00"))
+    duplicate = transform(object_at("way", phone="8 (000) 000-00-00"))
+    second = transform(object_at(osm_id=2, phone="80000000000; +71111111111"))
+    invalid = transform(object_at(osm_id=3, phone="уточнить на месте"))
+    rows = [first, duplicate, second, invalid]
+    canonical_ids = {row["id"]: row["id"] for row in rows}
+    canonical_ids[duplicate["id"]] = first["id"]
+    assert phone_quality(rows, canonical_ids) == {
+        "with_phone_tag": 3,
+        "with_normalized_phone": 2,
+        "without_normalized_phone": 1,
+        "repeated_numbers": 1,
+        "organizations_with_repeated_phone": 2,
+    }
+    assert not phone_quality([], {})["repeated_numbers"]

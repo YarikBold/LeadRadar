@@ -1,6 +1,4 @@
-import math
 import re
-from collections import defaultdict
 from uuid import NAMESPACE_URL, uuid5
 
 from app.osm.overpass import TAXONOMY
@@ -153,77 +151,13 @@ def transform(element: dict) -> dict | None:
     }
 
 
-def same_place(a: dict, b: dict) -> bool:
-    if a["osm_type"] == b["osm_type"] or not set(a["categories"]).intersection(
-        b["categories"]
-    ):
-        return False
-    dx = math.radians(a["lon"] - b["lon"]) * math.cos(math.radians(a["lat"]))
-    dy = math.radians(a["lat"] - b["lat"])
-    if math.hypot(dx, dy) * 6_371_000 > 25:
-        return False
-    if (
-        a["address"]
-        and b["address"]
-        and normalized(a["address"]) != normalized(b["address"])
-    ):
-        return False
-    if a["phones"] and b["phones"] and not set(a["phones"]).intersection(b["phones"]):
-        return False
-    shared_phone = set(a["phones"]).intersection(b["phones"])
-    shared_address = (
-        a["address"]
-        and b["address"]
-        and any(a["tags"].get(key) for key in ("addr:housenumber", "addr:full"))
-        and any(b["tags"].get(key) for key in ("addr:housenumber", "addr:full"))
-    )
-    return bool(shared_phone or shared_address)
-
-
 def deduplicate(records: list[dict]) -> list[dict]:
+    # Cross-type proximity and shared contacts are review signals, not identity.
     unique = {(row["osm_type"], row["osm_id"]): row for row in records}
-    by_name = defaultdict(list)
-    for row in unique.values():
-        by_name[normalized(row["name"])].append(row)
-    for matches in by_name.values():
-        groups: list[list[dict]] = []
-        for row in sorted(
-            matches,
-            key=lambda item: (
-                item["website_status"] == "NOT_TAGGED_IN_OSM",
-                item["osm_type"],
-                item["osm_id"],
-            ),
-        ):
-            eligible = [
-                group
-                for group in groups
-                if all(same_place(row, member) for member in group)
-            ]
-            if len(eligible) == 1:
-                eligible[0].append(row)
-            else:
-                groups.append([row])
-        for representative, *duplicates in groups:
-            members = [representative, *duplicates]
-            for member in members:
-                member["canonical_id"] = representative["id"]
-                member.pop("phones")
-            representative["categories"] = list(
-                dict.fromkeys(
-                    category for member in members for category in member["categories"]
-                )
-            )
-            representative["has_phone"] = any(member["has_phone"] for member in members)
-            representative["address"] = next(
-                (member["address"] for member in members if member["address"]), None
-            )
-            representative["rating"] = next(
-                (
-                    member["rating"]
-                    for member in members
-                    if member["rating"] is not None
-                ),
-                None,
-            )
-    return list(unique.values())
+    return [
+        {
+            **{key: value for key, value in row.items() if key != "phones"},
+            "canonical_id": row["id"],
+        }
+        for row in unique.values()
+    ]

@@ -35,7 +35,7 @@ class OverpassError(Exception):
         self.retry_after = retry_after
 
 
-def city_query() -> str:
+def city_query(at: datetime | None = None) -> str:
     # City bounds help the server narrow its scan, while area and PostGIS limit the results.
     west, south, east, north = BOUNDARY["bbox"]
     bounds = f"{south},{west},{north},{east}"
@@ -44,8 +44,13 @@ def city_query() -> str:
         f'nwr["{name}"][~"^({keys})$"~"."](area.city)({bounds});'
         for name in ("name", "name:ru")
     )
+    date_setting = (
+        f'[date:"{at.astimezone(UTC).isoformat().replace("+00:00", "Z")}"]'
+        if at
+        else ""
+    )
     return (
-        f"[out:json][timeout:50][maxsize:67108864];"
+        f"[out:json][timeout:50][maxsize:67108864]{date_setting};"
         f"rel({CITY_ID});map_to_area->.city;"
         f"({selectors});out center;out count;"
     )
@@ -90,12 +95,12 @@ def parse_result(raw: bytearray) -> tuple[list[dict], datetime]:
 
 
 async def request_city(
-    client: httpx.AsyncClient, endpoint: str
+    client: httpx.AsyncClient, endpoint: str, *, at: datetime | None = None
 ) -> tuple[list[dict], datetime]:
     try:
         async with asyncio.timeout(68):
             async with client.stream(
-                "GET", endpoint, params={"data": city_query()}
+                "GET", endpoint, params={"data": city_query(at)}
             ) as response:
                 if response.status_code == 429:
                     raise OverpassError(

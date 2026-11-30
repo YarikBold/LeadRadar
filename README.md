@@ -6,6 +6,7 @@
 - [План и критерии приёмки](docs/IMPLEMENTATION_PLAN.md)
 - [Архитектура и ADR](docs/ARCHITECTURE.md)
 - [Права на данные](docs/DATA_RIGHTS.md)
+- [Отчёт об аудите данных и лидах Липецка](docs/DATA_QUALITY_LIPETSK.md)
 - [Контракт и синтетические примеры 2ГИС](packages/contracts/twogis/README.md)
 
 Проверка синтетических фикстур выполняется командой `python -B -m unittest discover -s tests -v`.
