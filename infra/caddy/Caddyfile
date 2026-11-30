@@ -1,0 +1,36 @@
+{
+	admin off
+}
+
+{$LEADRADAR_SITE} {
+	bind {$LEADRADAR_BIND:0.0.0.0}
+	basic_auth {
+		import {$LEADRADAR_USERS_PATH:/run/secrets/leadradar_users}
+	}
+
+	@cross_origin {
+		not method GET HEAD OPTIONS
+		header Origin *
+		not header Origin https://{http.request.host}
+	}
+	respond @cross_origin 403
+
+	@cross_site {
+		not method GET HEAD OPTIONS
+		header Sec-Fetch-Site cross-site
+	}
+	respond @cross_site 403
+
+	header {
+		Cache-Control "private, no-store"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy {$LEADRADAR_UPSTREAM:web:8080} {
+		header_up Host {upstream_hostport}
+		header_up -Authorization
+	}
+}

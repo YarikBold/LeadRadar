@@ -77,10 +77,17 @@ jobs:
       - name: Browser E2E in disposable Compose database
         env:
           PLAYWRIGHT_CHROMIUM_PATH: /usr/bin/google-chrome
+          LEADRADAR_WEBKIT: '1'
         run: |
           docker compose exec -T -e LEADRADAR_E2E=1 api .venv/bin/python - < apps/api/tests/seed_stage2_e2e.py
           cd apps/web
+          npx playwright install --with-deps webkit
           npx playwright test
+      - name: Verify the public Compose configuration
+        run: |
+          export LEADRADAR_SITE=example.invalid LEADRADAR_USERS_FILE=/tmp/leadradar-users POSTGRES_PASSWORD=ci-only
+          docker compose -f docker-compose.yml -f compose.public.yml config --format json > /tmp/leadradar-compose.json
+          jq -e '[.services.web, .services.api, .services.db, .services.redis] | all(.ports == null)' /tmp/leadradar-compose.json
       - name: Check MapLibre worker MIME type
         run: |
           worker=$(docker compose exec -T web find /usr/share/nginx/html/assets -name 'maplibre-gl-worker-*.mjs')

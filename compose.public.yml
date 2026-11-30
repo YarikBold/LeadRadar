@@ -1,0 +1,34 @@
+services:
+  db:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a database password}
+  redis:
+    restart: unless-stopped
+  api:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a database password}
+  web:
+    restart: unless-stopped
+    ports: !reset []
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      LEADRADAR_SITE: ${LEADRADAR_SITE:?Set a public DNS name}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    depends_on: [web]
+    secrets: [leadradar_users]
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+secrets:
+  leadradar_users:
+    file: ${LEADRADAR_USERS_FILE:?Set the path to the hashed users file}
+
+volumes:
+  caddy-data:
+  caddy-config:

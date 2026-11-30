@@ -12,5 +12,8 @@ export default defineConfig({
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
     { name: 'iphone-layout', use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } },
+    ...(process.env.LEADRADAR_WEBKIT ? [{
+      name: 'iphone-webkit', use: { ...devices['iPhone 13'], browserName: 'webkit' as const, launchOptions: {} },
+    }] : []),
   ],
 })

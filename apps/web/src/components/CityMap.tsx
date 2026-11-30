@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Map, NavigationControl, Popup, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
 import type { Boundary, Business, BusinessMap, WebsiteStatus } from '../lipetsk'
 import { websiteLabel } from '../lipetsk'
+import FallbackMap from './FallbackMap'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 
@@ -144,6 +145,6 @@ export default function CityMap({
     popup.current = showPoint(instance, coordinates, selected.name, selected.website_status)
   }, [loaded, selected])
 
-  if (failed) return <div className="map-placeholder">Карта недоступна в этом браузере. Список организаций доступен ниже.</div>
+  if (failed) return <FallbackMap boundary={boundary} points={points} selected={selected} />
   return <div className="city-map" role="region" aria-label="Карта организаций Липецка" ref={host} />
 }
