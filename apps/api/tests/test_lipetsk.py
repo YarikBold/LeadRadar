@@ -87,7 +87,10 @@ def test_dedup_preserves_branches_and_positive_website_evidence():
     )
 
 
-async def test_fallback_is_sequential_and_only_on_transient_server_failure(monkeypatch):
+@pytest.mark.parametrize("status", [502, 504])
+async def test_fallback_is_sequential_and_only_on_transient_server_failure(
+    monkeypatch, status
+):
     reserve = "https://reserve.example.invalid/interpreter"
     monkeypatch.setenv("OVERPASS_BACKUP_URL", reserve)
     calls = []
@@ -96,7 +99,7 @@ async def test_fallback_is_sequential_and_only_on_transient_server_failure(monke
         endpoint = str(request.url.copy_with(query=None))
         calls.append(endpoint)
         if endpoint == PRIMARY:
-            return httpx.Response(504)
+            return httpx.Response(status)
         return httpx.Response(200, json=response([object_at()]))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
