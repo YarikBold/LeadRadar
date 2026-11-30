@@ -12,6 +12,8 @@ export type Filters = {
   district: string
   website_status: WebsiteStatus | ''
   has_phone: boolean
+  without_phone: boolean
+  potential_lead: boolean
   has_address: boolean
   has_rating: boolean
 }
@@ -21,6 +23,8 @@ export const emptyFilters: Filters = {
   district: '',
   website_status: '',
   has_phone: false,
+  without_phone: false,
+  potential_lead: false,
   has_address: false,
   has_rating: false,
 }
@@ -47,6 +51,14 @@ export type Boundary = Omit<FeatureCollection<MultiPolygon, { name: string }>, '
   bbox: [number, number, number, number]
 }
 
+export type PhoneQuality = {
+  with_phone_tag: number
+  with_normalized_phone: number
+  without_normalized_phone: number
+  repeated_numbers: number
+  organizations_with_repeated_phone: number
+}
+
 export type Summary = {
   total: number
   without_website: number
@@ -60,6 +72,7 @@ export type Summary = {
     next_attempt_at: string
     provider: 'vk_maps' | 'backup' | null
     last_error: string | null
+    phone_quality: PhoneQuality | null
   } | null
 }
 

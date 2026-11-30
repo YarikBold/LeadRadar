@@ -5,6 +5,8 @@ import {
   type Summary, type WebsiteStatus,
 } from '../lipetsk'
 
+import QualityPanel from './QualityPanel'
+
 const CityMap = lazy(() => import('./CityMap'))
 
 const metrics = [
@@ -73,27 +75,40 @@ export default function Explorer() {
   useEffect(() => {
     const controller = new AbortController()
     setMapError(false)
-    if (hasSnapshot) {
-      void api<BusinessMap>(`/map?${filterQuery}`, { signal: controller.signal })
+    if (snapshotDate) {
+      const params = new URLSearchParams(filterQuery)
+      params.set('snapshot_at', snapshotDate)
+      void api<BusinessMap>(`/map?${params}`, { signal: controller.signal })
         .then((data) => { if (!controller.signal.aborted) setPoints(data) })
-        .catch(() => { if (!controller.signal.aborted) setMapError(true) })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            if (error instanceof ApiError && error.status === 409) setRevision((value) => value + 1)
+            else setMapError(true)
+          }
+        })
     }
     return () => controller.abort()
-  }, [filterQuery, hasSnapshot, snapshotDate, revision])
+  }, [filterQuery, snapshotDate])
 
   useEffect(() => {
     const controller = new AbortController()
     setResultsError(false)
-    if (hasSnapshot) {
+    if (snapshotDate) {
       const params = new URLSearchParams(filterQuery)
+      params.set('snapshot_at', snapshotDate)
       params.set('limit', String(pageSize))
       params.set('offset', String(page * pageSize))
       void api<BusinessPage>(`/businesses?${params}`, { signal: controller.signal })
         .then((data) => { if (!controller.signal.aborted) setResults(data) })
-        .catch(() => { if (!controller.signal.aborted) setResultsError(true) })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            if (error instanceof ApiError && error.status === 409) setRevision((value) => value + 1)
+            else setResultsError(true)
+          }
+        })
     }
     return () => controller.abort()
-  }, [filterQuery, page, hasSnapshot, snapshotDate, revision])
+  }, [filterQuery, page, snapshotDate])
 
   function changeFilters(next: Filters) {
     if (Object.keys(next).every((key) => next[key as keyof Filters] === filters[key as keyof Filters])) return
@@ -168,6 +183,8 @@ export default function Explorer() {
           ))}
         </section>
 
+        <QualityPanel snapshotDate={snapshotDate} onFilter={changeFilters} />
+
         <section className="panel filter-panel" aria-label="Фильтры">
           <div className="filter-head">
             <h2>Фильтры</h2>
@@ -204,9 +221,25 @@ export default function Explorer() {
                 onChange={(event) => changeFilters({ ...filters, website_status: event.target.checked ? 'NOT_TAGGED_IN_OSM' : '' })} />
               Только без указанного сайта
             </label>
+            <label>
+              <input type="checkbox" checked={filters.potential_lead}
+                onChange={(event) => changeFilters({ ...filters, potential_lead: event.target.checked })} />
+              Кандидаты в лиды
+            </label>
+            <label>
+              <input type="checkbox" checked={filters.without_phone}
+                onChange={(event) => changeFilters({
+                  ...filters, without_phone: event.target.checked,
+                  has_phone: event.target.checked ? false : filters.has_phone,
+                })} />
+              Без телефона
+            </label>
             {conditions.map(([key, label]) => <label key={key}>
               <input type="checkbox" checked={filters[key]} onChange={(event) =>
-                changeFilters({ ...filters, [key]: event.target.checked })} />
+                changeFilters({
+                  ...filters, [key]: event.target.checked,
+                  without_phone: key === 'has_phone' && event.target.checked ? false : filters.without_phone,
+                })} />
               {label}
             </label>)}
           </div>
